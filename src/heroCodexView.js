@@ -1,6 +1,7 @@
 import { HEROES, HERO_BY_ID, ROLES, ROLE_META } from '../data/heroes.js';
 import { HERO_DETAILS_VS } from '../data/heroDetailsVS.js';
 import { HERO_DETAILS_DUELIST } from '../data/heroDetailsDuelist.js';
+import { renderHeroPortraitHtml } from './avatar.js';
 
 function slugify(value) {
   return String(value || '')
@@ -300,9 +301,7 @@ function renderCodexHeroGrid(filteredHeroes) {
 
     card.innerHTML = `
       <div class="codex-hero-card__top">
-        <span class="codex-hero-emblem" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">
-          ${escapeHtml(hero.initials)}
-        </span>
+        ${renderHeroPortraitHtml(hero, meta, 'codex-hero-emblem')}
         <span class="codex-hero-fav-mark ${isFav ? 'codex-hero-fav-mark--on' : ''}" title="${isFav ? 'Favorited' : 'Not favorited'}">
           ${isFav ? '★' : '☆'}
         </span>
@@ -430,9 +429,7 @@ function renderCodexDetailPanel() {
   dom.detailPanel.innerHTML = `
     <div class="codex-detail-header" style="--hero-color:${meta.color}; --hero-bg:${meta.bg}; --hero-border:${meta.border}">
       <div class="codex-detail-identity">
-        <div class="codex-detail-emblem" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">
-          ${escapeHtml(hero.initials)}
-        </div>
+        ${renderHeroPortraitHtml(hero, meta, 'codex-detail-emblem')}
         <div>
           <div class="codex-detail-title-row">
             <h2 class="codex-detail-name">${escapeHtml(hero.name)}</h2>

@@ -1,5 +1,6 @@
 import { HEROES, HERO_BY_ID, ROLES, ROLE_META } from '../data/heroes.js';
 import { TEAM_UPS, HERO_SYNERGY } from '../data/teamUps.js';
+import { renderHeroPortraitHtml } from './avatar.js';
 
 function slugify(value) {
   return String(value || '')
@@ -459,7 +460,7 @@ function renderTeamSlots(container, heroIds, type) {
           style="--hero-color:${meta.color}; --hero-border:${meta.border}; --hero-bg:${meta.bg}"
           data-inspect-hero="${escapeHtml(hero.id)}"
         >
-          <span class="draft-slot__badge" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(hero.initials)}</span>
+          ${renderHeroPortraitHtml(hero, meta, 'draft-slot__badge')}
           <div class="draft-slot__info">
             <span class="draft-slot__name">${escapeHtml(hero.name)}</span>
             <span class="draft-slot__role" style="color:${meta.color}">${escapeHtml(hero.role)}</span>
@@ -633,7 +634,7 @@ function renderControlsAndPicker() {
 
     btn.innerHTML = `
       <div class="ranked-hero-tile__top">
-        <span class="ranked-hero-tile__init" style="color:${meta.color}">${escapeHtml(hero.initials)}</span>
+        ${renderHeroPortraitHtml(hero, meta, 'ranked-hero-tile__avatar')}
         ${statusTag}
       </div>
       <div class="ranked-hero-tile__name">${escapeHtml(hero.name)}</div>
@@ -748,7 +749,7 @@ function renderInspector() {
             return `
               <div class="chain-partner-row ${item.isChainPick ? 'chain-partner-row--highlight' : ''}">
                 <div class="chain-partner-row__left">
-                  <span class="chain-emblem" style="color:${cMeta.color}; border-color:${cMeta.border}; background:${cMeta.bg}">${escapeHtml(item.hero.initials)}</span>
+                  ${renderHeroPortraitHtml(item.hero, cMeta, 'chain-emblem')}
                   <div>
                     <div class="chain-partner-row__name-row">
                       <button type="button" class="link-btn" data-inspect-partner="${escapeHtml(item.hero.id)}">${escapeHtml(item.hero.name)}</button>
@@ -775,9 +776,7 @@ function renderInspector() {
   dom.inspectorPanel.innerHTML = `
     <div class="inspector-head">
       <div class="inspector-identity">
-        <div class="codex-detail-emblem" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">
-          ${escapeHtml(hero.initials)}
-        </div>
+        ${renderHeroPortraitHtml(hero, meta, 'codex-detail-emblem')}
         <div>
           <div class="codex-detail-title-row">
             <h3 class="inspector-hero-name">${escapeHtml(hero.name)}</h3>
@@ -926,7 +925,7 @@ function renderRecommendations() {
           <div class="rec-card__body">
             <div class="rec-card__head">
               <div class="rec-card__title">
-                <span class="chain-emblem" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(item.hero.initials)}</span>
+                ${renderHeroPortraitHtml(item.hero, meta, 'chain-emblem')}
                 <strong>${escapeHtml(item.hero.name)}</strong>
                 <span class="role-tag role-tag--xs" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(item.hero.role)}</span>
               </div>

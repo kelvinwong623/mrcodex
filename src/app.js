@@ -11,6 +11,7 @@ import {
 import { initHeroCodexView, renderHeroCodexView } from './heroCodexView.js';
 import { initPatchNotesView, renderPatchNotesView } from './patchNotesView.js';
 import { initRankedDraftView, renderRankedDraftView } from './rankedDraftView.js';
+import { renderHeroPortraitHtml } from './avatar.js';
 
 const { state: initialState, importedFromLink } = loadState();
 
@@ -311,9 +312,7 @@ function renderSquadGrid() {
         ${
           hero
             ? `
-          <div class="hero-emblem" style="border-color:${roleMeta.color}; background:${roleMeta.bg}; color:${roleMeta.color}">
-            ${escapeHtml(hero.initials)}
-          </div>
+          ${renderHeroPortraitHtml(hero, roleMeta, 'hero-emblem')}
           <div class="hero-result-info">
             <div class="hero-result-name">${escapeHtml(hero.name)}</div>
             <div class="hero-result-meta">
@@ -553,7 +552,7 @@ function renderProfileEditor() {
 
     btn.innerHTML = `
       <div class="hero-pick-card__top">
-        <span class="hero-pick-initials">${escapeHtml(hero.initials)}</span>
+        ${renderHeroPortraitHtml(hero, meta, 'hero-pick-avatar')}
         <span class="hero-pick-star">${isFav ? '★' : '☆'}</span>
       </div>
       <div class="hero-pick-name">${escapeHtml(hero.name)}</div>
