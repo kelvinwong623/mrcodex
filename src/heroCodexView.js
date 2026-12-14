@@ -1,6 +1,12 @@
 import { HEROES, HERO_BY_ID, ROLES, ROLE_META } from '../data/heroes.js';
 import { HERO_DETAILS_VS } from '../data/heroDetailsVS.js';
 import { HERO_DETAILS_DUELIST } from '../data/heroDetailsDuelist.js';
+import {
+  HERO_VIDEOS,
+  MARVEL_RIVALS_HEROES_URL,
+  RIVALSVISION_HEROES_URL,
+  RIVALSVISION_META_URL
+} from '../data/heroMedia.js';
 import { renderHeroPortraitHtml } from './avatar.js';
 
 function slugify(value) {
@@ -160,7 +166,8 @@ let codexState = {
   search: '',
   roleFilter: 'ALL',
   favoritesOnly: false,
-  selectedHeroId: HEROES[0]?.id || null
+  selectedHeroId: HEROES[0]?.id || null,
+  showVideoEmbed: false
 };
 
 let callbacks = {
@@ -316,6 +323,7 @@ function renderCodexHeroGrid(filteredHeroes) {
 
     card.addEventListener('click', () => {
       codexState.selectedHeroId = hero.id;
+      codexState.showVideoEmbed = false;
       renderHeroCodexView();
     });
 
@@ -336,6 +344,7 @@ function renderCodexDetailPanel() {
   const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
   const profile = callbacks.getSelectedProfile();
   const isFav = Boolean(profile && (profile.favorites || []).includes(hero.id));
+  const videoInfo = HERO_VIDEOS?.[hero.id] || null;
 
   const abilitiesHtml =
     details.abilities.length > 0
@@ -471,6 +480,49 @@ function renderCodexDetailPanel() {
       </div>
     </div>
 
+    <div class="codex-media-bar">
+      ${
+        videoInfo?.embedUrl
+          ? `<button type="button" id="codex-video-toggle-btn" class="btn btn--secondary btn--xs">
+              ${codexState.showVideoEmbed ? '▾ Hide Ability Showcase' : '▶ Watch Ability Showcase'}
+            </button>`
+          : ''
+      }
+      ${
+        videoInfo?.url
+          ? `<a href="${escapeHtml(videoInfo.url)}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
+              YouTube Reveal ↗
+            </a>`
+          : ''
+      }
+      <a href="${escapeHtml(RIVALSVISION_HEROES_URL || 'https://rivalsvision.com/heroes')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
+        RivalsVision Win Rates ↗
+      </a>
+      <a href="${escapeHtml(RIVALSVISION_META_URL || 'https://rivalsvision.com/meta')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
+        Meta Stats ↗
+      </a>
+      <a href="${escapeHtml(MARVEL_RIVALS_HEROES_URL || 'https://www.marvelrivals.com/heroes/')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
+        Official Hero Page ↗
+      </a>
+    </div>
+
+    ${
+      codexState.showVideoEmbed && videoInfo?.embedUrl
+        ? `<div class="codex-video-wrap">
+            <div class="codex-video-title">${escapeHtml(videoInfo.title || `${hero.name} Official Showcase`)}</div>
+            <div class="codex-video-frame">
+              <iframe
+                src="${escapeHtml(videoInfo.embedUrl)}"
+                title="${escapeHtml(videoInfo.title || hero.name)}"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen
+                loading="lazy"
+              ></iframe>
+            </div>
+          </div>`
+        : ''
+    }
+
     ${teamUpsHtml}
 
     <section class="codex-section">
@@ -488,6 +540,14 @@ function renderCodexDetailPanel() {
   if (favBtn) {
     favBtn.addEventListener('click', () => {
       callbacks.onToggleFavorite(hero.id);
+    });
+  }
+
+  const videoBtn = dom.detailPanel.querySelector('#codex-video-toggle-btn');
+  if (videoBtn) {
+    videoBtn.addEventListener('click', () => {
+      codexState.showVideoEmbed = !codexState.showVideoEmbed;
+      renderCodexDetailPanel();
     });
   }
 }

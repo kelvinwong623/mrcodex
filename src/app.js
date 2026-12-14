@@ -11,6 +11,8 @@ import {
 import { initHeroCodexView, renderHeroCodexView } from './heroCodexView.js';
 import { initPatchNotesView, renderPatchNotesView } from './patchNotesView.js';
 import { initRankedDraftView, renderRankedDraftView } from './rankedDraftView.js';
+import { initTeamBuilderView, renderTeamBuilderView } from './teamBuilderView.js';
+import { initEventsStoreView, renderEventsStoreView } from './eventsStoreView.js';
 import { renderHeroPortraitHtml } from './avatar.js';
 
 const { state: initialState, importedFromLink } = loadState();
@@ -29,11 +31,15 @@ const tabProfilesBtn = document.getElementById('tab-profiles-btn');
 const tabCodexBtn = document.getElementById('tab-codex-btn');
 const tabPatchesBtn = document.getElementById('tab-patches-btn');
 const tabRankedBtn = document.getElementById('tab-ranked-btn');
+const tabBuilderBtn = document.getElementById('tab-builder-btn');
+const tabEventsBtn = document.getElementById('tab-events-btn');
 const squadView = document.getElementById('squad-view');
 const profilesView = document.getElementById('profiles-view');
 const codexView = document.getElementById('codex-view');
 const patchesView = document.getElementById('patches-view');
 const rankedView = document.getElementById('ranked-view');
+const builderView = document.getElementById('builder-view');
+const eventsView = document.getElementById('events-view');
 
 const rollAllBtn = document.getElementById('roll-all-btn');
 const clearLocksBtn = document.getElementById('clear-locks-btn');
@@ -109,7 +115,9 @@ function setTab(tab) {
     ['profiles', tabProfilesBtn, profilesView],
     ['codex', tabCodexBtn, codexView],
     ['patches', tabPatchesBtn, patchesView],
-    ['ranked', tabRankedBtn, rankedView]
+    ['ranked', tabRankedBtn, rankedView],
+    ['builder', tabBuilderBtn, builderView],
+    ['events', tabEventsBtn, eventsView]
   ];
   for (const [key, btn, view] of tabs) {
     const isActive = tab === key;
@@ -289,14 +297,14 @@ function renderSquadGrid() {
       <div class="slot-card__header">
         <div class="slot-card__title-group">
           <span class="slot-badge" style="background:${profile ? profile.color : '#64748b'}">P${slot.slotIndex + 1}</span>
-          <select class="slot-profile-select" aria-label="Profile for Slot ${slot.slotIndex + 1}">
-            ${state.profiles
-              .map(
-                (p) =>
-                  `<option value="${p.id}" ${p.id === slot.profileId ? 'selected' : ''}>${escapeHtml(p.name)} (${p.favorites.length}★)</option>`
-              )
-              .join('')}
-          </select>
+          <input
+            type="text"
+            class="slot-name-input"
+            value="${escapeHtml(profile ? profile.name : `Player ${slot.slotIndex + 1}`)}"
+            maxlength="32"
+            aria-label="Player name for Slot ${slot.slotIndex + 1}"
+            placeholder="Player name..."
+          />
         </div>
         <div class="slot-card__top-actions">
           <button type="button" class="icon-btn ${slot.locked ? 'icon-btn--active' : ''}" data-action="lock" title="${slot.locked ? 'Unlock slot' : 'Lock hero for next roll'}" ${!hero ? 'disabled' : ''}>
@@ -306,6 +314,18 @@ function renderSquadGrid() {
             ${slot.enabled ? '✓ On' : 'Off'}
           </button>
         </div>
+      </div>
+
+      <div class="slot-card__profile-row">
+        <label class="slot-profile-label" for="slot-profile-${slot.slotIndex}">Profile</label>
+        <select id="slot-profile-${slot.slotIndex}" class="slot-profile-select" aria-label="Profile for Slot ${slot.slotIndex + 1}">
+          ${state.profiles
+            .map(
+              (p) =>
+                `<option value="${p.id}" ${p.id === slot.profileId ? 'selected' : ''}>${escapeHtml(p.name)} (${p.favorites.length}★)</option>`
+            )
+            .join('')}
+        </select>
       </div>
 
       <div class="slot-card__hero-box">
@@ -357,6 +377,19 @@ function renderSquadGrid() {
         </button>
       </div>
     `;
+
+    const nameInput = card.querySelector('.slot-name-input');
+    nameInput.addEventListener('input', (e) => {
+      if (!profile) return;
+      profile.name = e.target.value.slice(0, 32) || `Player ${slot.slotIndex + 1}`;
+      saveState(state);
+      const opt = card.querySelector(`.slot-profile-select option[value="${profile.id}"]`);
+      if (opt) opt.textContent = `${profile.name} (${profile.favorites.length}★)`;
+      renderProfilesSidebar();
+    });
+    nameInput.addEventListener('blur', () => {
+      persistAndRender();
+    });
 
     card.querySelector('.slot-profile-select').addEventListener('change', (e) => {
       updateSlotProfile(slot.slotIndex, e.target.value);
@@ -507,7 +540,11 @@ function renderProfileEditor() {
     ...ROLES.map((r) => ({
       key: r,
       label: `${r} (${HEROES.filter((h) => h.roles.includes(r)).length})`
-    }))
+    })),
+    {
+      key: 'Multi-Role',
+      label: `Multi-Role (${HEROES.filter((h) => h.role === 'Multi-Role').length})`
+    }
   ];
 
   roleFilterRow.innerHTML = roleFilters
@@ -587,6 +624,12 @@ function render() {
   if (activeTab === 'ranked') {
     renderRankedDraftView();
   }
+  if (activeTab === 'builder') {
+    renderTeamBuilderView();
+  }
+  if (activeTab === 'events') {
+    renderEventsStoreView();
+  }
 }
 
 function escapeHtml(str) {
@@ -603,6 +646,8 @@ tabProfilesBtn.addEventListener('click', () => setTab('profiles'));
 tabCodexBtn?.addEventListener('click', () => setTab('codex'));
 tabPatchesBtn?.addEventListener('click', () => setTab('patches'));
 tabRankedBtn?.addEventListener('click', () => setTab('ranked'));
+tabBuilderBtn?.addEventListener('click', () => setTab('builder'));
+tabEventsBtn?.addEventListener('click', () => setTab('events'));
 
 rollAllBtn.addEventListener('click', () => handleRollSquad(null));
 
@@ -639,7 +684,7 @@ copySquadBtn.addEventListener('click', async () => {
     return;
   }
 
-  const text = `**Marvel Rivals Squad Roll**\n${lines.join('\n')}`;
+  const text = `**MR Codex Squad Roll**\n${lines.join('\n')}`;
   try {
     await navigator.clipboard.writeText(text);
     showToast('Copied squad to clipboard for Discord!', 'success');
@@ -750,7 +795,7 @@ exportJsonBtn.addEventListener('click', () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'marvel-rivals-squad-profiles.json';
+  a.download = 'mr-codex-squad-profiles.json';
   a.click();
   URL.revokeObjectURL(url);
   showToast('Exported profiles & squad settings!', 'success');
@@ -819,6 +864,8 @@ initHeroCodexView({
 
 initPatchNotesView();
 initRankedDraftView();
+initTeamBuilderView({ onToast: showToast });
+initEventsStoreView();
 
 // Initial render
 setTab('squad');

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Rivals Table — Marvel Rivals Squad Randomizer &amp; Ranked Hub</title>
+    <title>MR Codex — Marvel Rivals Squad Randomizer &amp; Comp Hub</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -12,10 +12,10 @@
     <header class="app-header">
       <div class="app-header__inner">
         <div class="brand">
-          <div class="brand__emblem" aria-hidden="true">RT</div>
+          <div class="brand__emblem" aria-hidden="true">MR</div>
           <div class="brand__text">
-            <h1 class="brand__title">RIVALS <span class="brand__accent">TABLE</span></h1>
-            <p class="brand__subtitle">6-Stack Randomizer • Hero Codex • Patch Diffs • Ranked Synergy Draft</p>
+            <h1 class="brand__title">MR <span class="brand__accent">CODEX</span></h1>
+            <p class="brand__subtitle">6-Stack Randomizer • Team Builder • Hero Codex • Patch Diffs • Ranked Draft • Events &amp; Store</p>
           </div>
         </div>
 
@@ -69,6 +69,26 @@
           >
             <span class="nav-tab__icon">🏆</span>
             <span>Ranked Draft</span>
+          </button>
+          <button
+            type="button"
+            id="tab-builder-btn"
+            class="nav-tab"
+            aria-controls="builder-view"
+            aria-selected="false"
+          >
+            <span class="nav-tab__icon">🧩</span>
+            <span>Team Builder</span>
+          </button>
+          <button
+            type="button"
+            id="tab-events-btn"
+            class="nav-tab"
+            aria-controls="events-view"
+            aria-selected="false"
+          >
+            <span class="nav-tab__icon">🎁</span>
+            <span>Events &amp; Store</span>
           </button>
         </nav>
       </div>
@@ -361,6 +381,111 @@
           </div>
 
           <aside id="ranked-inspector-panel" class="panel ranked-inspector-panel" aria-live="polite"></aside>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 6: TEAM BUILDER ==================== -->
+      <section id="builder-view" class="tab-view hidden" aria-label="Team Builder">
+        <div class="panel builder-header-panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Proactive Team Builder &amp; Comp Strategizer</h2>
+              <p class="panel-subtitle">Pick heroes to brainstorm comps—get live missing-role warnings, Team-Up unlocks, and fit recommendations</p>
+            </div>
+            <div class="builder-header-actions">
+              <span id="builder-team-count" class="pool-pill">0 / 6</span>
+              <button type="button" id="builder-copy-btn" class="btn btn--secondary btn--sm">📋 Copy Comp</button>
+              <button type="button" id="builder-clear-btn" class="btn btn--subtle btn--sm">Clear Team</button>
+            </div>
+          </div>
+
+          <div id="builder-team-slots" class="builder-slots-grid"></div>
+
+          <div class="builder-save-bar">
+            <input
+              type="text"
+              id="builder-save-name"
+              class="text-input builder-save-input"
+              maxlength="36"
+              placeholder="Name this comp (e.g. Jeff-Deadpool Brawl)..."
+            />
+            <button type="button" id="builder-save-btn" class="btn btn--secondary btn--sm">💾 Save Comp</button>
+          </div>
+          <div id="builder-saved-list" class="builder-saved-list"></div>
+        </div>
+
+        <div id="builder-diagnostics" class="panel builder-diagnostics-panel" aria-live="polite"></div>
+
+        <div id="builder-synergy-summary" class="panel builder-synergy-panel"></div>
+
+        <div class="builder-main-layout">
+          <div class="panel builder-picker-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Roster Picker</h2>
+                <p class="panel-subtitle">Click any hero to add or remove from your 6-player lineup</p>
+              </div>
+            </div>
+            <div class="ranked-picker-filters">
+              <input
+                type="search"
+                id="builder-search-input"
+                class="text-input text-input--search"
+                placeholder="Search heroes..."
+              />
+              <div id="builder-picker-role-row" class="filter-row"></div>
+            </div>
+            <div id="builder-hero-picker" class="ranked-hero-picker"></div>
+          </div>
+
+          <div class="panel builder-recs-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">✨ Recommended Teammates</h2>
+                <p class="panel-subtitle">Scored by Team-Ups, Multi-Team-Up overlap, comp archetype &amp; missing roles</p>
+              </div>
+            </div>
+            <div id="builder-rec-role-row" class="filter-row"></div>
+            <div id="builder-recommendations" class="ranked-recommendations-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 7: LIVE EVENTS & STORE ==================== -->
+      <section id="events-view" class="tab-view hidden" aria-label="Live Events and Store">
+        <div id="events-season-banner" class="panel events-banner"></div>
+
+        <div class="panel events-trackers-panel">
+          <span class="control-label">Live Game Trackers &amp; Win-Rate Analytics</span>
+          <div id="events-tracker-row" class="events-tracker-row"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Active, Upcoming &amp; Seasonal Events</h2>
+              <p class="panel-subtitle">Verify current reward tracks, free skins, and competitive dates</p>
+            </div>
+            <div id="events-status-filter-row" class="filter-row"></div>
+          </div>
+          <div id="events-cards-list" class="events-grid"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Store Bundles, Passes &amp; Sales</h2>
+              <p class="panel-subtitle">Featured Season 11.5 bundles, Festive Throwback discounts, and Battle Passes</p>
+            </div>
+            <input
+              type="search"
+              id="store-search-input"
+              class="text-input text-input--search store-search-input"
+              placeholder="Search skin, bundle, or hero..."
+            />
+          </div>
+          <div id="store-category-filter-row" class="filter-row"></div>
+          <div id="store-items-grid" class="store-grid"></div>
         </div>
       </section>
     </main>
