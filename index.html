@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Marvel Rivals Squad Randomizer &amp; Tactical Hub</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="bg-backdrop" aria-hidden="true"></div>
+
+    <header class="app-header">
+      <div class="app-header__inner">
+        <div class="brand">
+          <div class="brand__emblem" aria-hidden="true">MR</div>
+          <div class="brand__text">
+            <h1 class="brand__title">MARVEL RIVALS <span class="brand__accent">SQUAD OPS</span></h1>
+            <p class="brand__subtitle">6-Stack Randomizer • Hero Codex • Patch Diffs • Ranked Synergy Draft</p>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" aria-label="Main sections">
+          <button
+            type="button"
+            id="tab-squad-btn"
+            class="nav-tab nav-tab--active"
+            aria-controls="squad-view"
+            aria-selected="true"
+          >
+            <span class="nav-tab__icon">🎲</span>
+            <span>Squad Roller</span>
+          </button>
+          <button
+            type="button"
+            id="tab-profiles-btn"
+            class="nav-tab"
+            aria-controls="profiles-view"
+            aria-selected="false"
+          >
+            <span class="nav-tab__icon">★</span>
+            <span>Profiles &amp; Favorites</span>
+          </button>
+          <button
+            type="button"
+            id="tab-codex-btn"
+            class="nav-tab"
+            aria-controls="codex-view"
+            aria-selected="false"
+          >
+            <span class="nav-tab__icon">⚡</span>
+            <span>Hero Codex</span>
+          </button>
+          <button
+            type="button"
+            id="tab-patches-btn"
+            class="nav-tab"
+            aria-controls="patches-view"
+            aria-selected="false"
+          >
+            <span class="nav-tab__icon">📊</span>
+            <span>Patch Notes</span>
+          </button>
+          <button
+            type="button"
+            id="tab-ranked-btn"
+            class="nav-tab"
+            aria-controls="ranked-view"
+            aria-selected="false"
+          >
+            <span class="nav-tab__icon">🏆</span>
+            <span>Ranked Draft</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <main class="app-main">
+      <!-- ==================== TAB 1: SQUAD ROLLER ==================== -->
+      <section id="squad-view" class="tab-view" aria-label="Squad Roller">
+        <div class="command-bar panel">
+          <div class="command-bar__primary">
+            <button type="button" id="roll-all-btn" class="btn btn--roll">
+              <span>🎲 Roll Squad</span>
+              <kbd class="kbd-hint" title="Press R to roll">R</kbd>
+            </button>
+
+            <div class="control-group">
+              <label for="comp-mode-select" class="control-label">Team Comp</label>
+              <select id="comp-mode-select" class="select-input">
+                <option value="any">Any Role (Pure Random)</option>
+                <option value="balanced">2-2-2 Balanced</option>
+                <option value="min-support-tank">Min 1 Vanguard + 1 Strategist</option>
+              </select>
+            </div>
+
+            <label class="checkbox-pill">
+              <input type="checkbox" id="allow-duplicates-checkbox" />
+              <span>Allow Duplicates</span>
+            </label>
+          </div>
+
+          <div class="command-bar__actions">
+            <button type="button" id="clear-locks-btn" class="btn btn--subtle">🔓 Clear Locks</button>
+            <button type="button" id="copy-squad-btn" class="btn btn--secondary">📋 Copy for Discord</button>
+            <button type="button" id="share-link-btn" class="btn btn--secondary">🔗 Share Link</button>
+          </div>
+        </div>
+
+        <div id="status-banner" class="status-banner hidden" role="alert"></div>
+
+        <div id="role-summary-bar" class="role-summary-bar panel"></div>
+
+        <div id="squad-grid" class="squad-grid"></div>
+
+        <section class="history-panel panel" aria-label="Roll History">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Recent Squad Rolls</h2>
+              <p class="panel-subtitle">Last 10 full-squad rolls saved automatically</p>
+            </div>
+            <button type="button" id="clear-history-btn" class="btn btn--subtle btn--sm">Clear History</button>
+          </div>
+          <div id="history-list" class="history-list"></div>
+        </section>
+      </section>
+
+      <!-- ==================== TAB 2: PROFILES & FAVORITES ==================== -->
+      <section id="profiles-view" class="tab-view hidden" aria-label="Profiles and Favorites">
+        <div class="profiles-layout">
+          <aside class="profiles-sidebar panel">
+            <div class="sidebar-top">
+              <div>
+                <h2 class="panel-title">Friend Profiles</h2>
+                <p class="panel-subtitle">Manage pools for your 6-stack</p>
+              </div>
+              <button type="button" id="new-profile-btn" class="btn btn--gold-outline btn--sm">+ New Profile</button>
+            </div>
+
+            <div id="profiles-list" class="profiles-list"></div>
+
+            <div class="sidebar-io">
+              <button type="button" id="export-json-btn" class="btn btn--secondary btn--sm">⬇ Export JSON</button>
+              <label class="btn btn--secondary btn--sm file-upload-btn">
+                <span>⬆ Import JSON</span>
+                <input type="file" id="import-json-input" accept=".json,application/json" hidden />
+              </label>
+              <button type="button" id="reset-all-btn" class="btn btn--danger-outline btn--sm">↺ Reset Defaults</button>
+            </div>
+          </aside>
+
+          <div class="profile-editor panel">
+            <div class="profile-editor__head">
+              <div class="profile-editor__fields">
+                <div class="field-block">
+                  <label for="profile-name-input" class="control-label">Profile Name</label>
+                  <input
+                    type="text"
+                    id="profile-name-input"
+                    class="text-input"
+                    maxlength="32"
+                    placeholder="Player name..."
+                  />
+                </div>
+                <div class="field-block">
+                  <span class="control-label">Accent Color</span>
+                  <div id="profile-color-row" class="color-row"></div>
+                </div>
+              </div>
+
+              <div class="profile-editor__right">
+                <span id="profile-fav-count-badge" class="count-badge">0 / 56 Favorited</span>
+                <button type="button" id="delete-profile-btn" class="btn btn--danger-outline btn--sm">Delete Profile</button>
+              </div>
+            </div>
+
+            <label class="fav-only-callout">
+              <input type="checkbox" id="profile-fav-only-checkbox" />
+              <div>
+                <strong>Only roll from favorite characters</strong>
+                <span>When enabled, Squad Roller restricts slots using this profile to the starred heroes below.</span>
+              </div>
+            </label>
+
+            <div class="hero-picker-toolbar">
+              <div class="search-wrap">
+                <input
+                  type="search"
+                  id="hero-search-input"
+                  class="text-input text-input--search"
+                  placeholder="Search heroes by name..."
+                />
+              </div>
+              <div id="role-filter-row" class="filter-row"></div>
+              <div class="picker-bulk-actions">
+                <label class="checkbox-pill">
+                  <input type="checkbox" id="only-favs-filter-checkbox" />
+                  <span>Show favorites only</span>
+                </label>
+                <button type="button" id="select-visible-favs-btn" class="btn btn--secondary btn--sm">Select Visible</button>
+                <button type="button" id="clear-all-favs-btn" class="btn btn--subtle btn--sm">Clear All</button>
+              </div>
+            </div>
+
+            <div id="hero-picker-grid" class="hero-picker-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: HERO CODEX & DAMAGE STATS ==================== -->
+      <section id="codex-view" class="tab-view hidden" aria-label="Hero Codex and Damage Stats">
+        <div class="codex-toolbar panel">
+          <div class="codex-toolbar__top">
+            <div class="search-wrap codex-search-wrap">
+              <input
+                type="search"
+                id="codex-search-input"
+                class="text-input text-input--search"
+                placeholder="Search hero or ability name across all 56 heroes..."
+              />
+            </div>
+
+            <div class="codex-toolbar__right">
+              <div class="control-group">
+                <label for="codex-profile-select" class="control-label">Active Profile</label>
+                <select id="codex-profile-select" class="select-input"></select>
+              </div>
+              <label class="checkbox-pill">
+                <input type="checkbox" id="codex-favs-only-checkbox" />
+                <span>Favorites only</span>
+              </label>
+              <span id="codex-count-badge" class="count-badge">56 / 56 Heroes</span>
+            </div>
+          </div>
+
+          <div id="codex-role-filter-row" class="filter-row"></div>
+        </div>
+
+        <div class="codex-layout">
+          <div class="codex-grid-pane panel">
+            <div id="codex-hero-grid" class="codex-hero-grid"></div>
+          </div>
+
+          <aside id="codex-detail-panel" class="codex-detail-panel panel" aria-live="polite"></aside>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: PATCH NOTES & DIFFS ==================== -->
+      <section id="patches-view" class="tab-view hidden" aria-label="Patch Notes and Diffs">
+        <div class="patches-toolbar panel">
+          <div class="patches-toolbar__top">
+            <div class="mode-switcher" role="group" aria-label="Patch view mode">
+              <button type="button" id="patch-mode-current-btn" class="btn btn--secondary btn--active-mode">
+                Current Patch
+              </button>
+              <button type="button" id="patch-mode-all-btn" class="btn btn--secondary">
+                All Patch Notes
+              </button>
+            </div>
+
+            <div class="search-wrap patches-search-wrap">
+              <input
+                type="search"
+                id="patch-search-input"
+                class="text-input text-input--search"
+                placeholder="Filter patch changes by hero, ability, or stat..."
+              />
+            </div>
+          </div>
+
+          <div id="patch-version-list" class="patch-version-list"></div>
+
+          <div class="patches-filters">
+            <div id="patch-type-filter-row" class="filter-row"></div>
+            <div id="patch-role-filter-row" class="filter-row"></div>
+          </div>
+        </div>
+
+        <div id="patch-stats-summary" class="role-summary-bar panel"></div>
+
+        <div id="patch-notes-list" class="patch-notes-list"></div>
+      </section>
+
+      <!-- ==================== TAB 5: RANKED DRAFT & SYNERGY ==================== -->
+      <section id="ranked-view" class="tab-view hidden" aria-label="Ranked Draft and Synergy">
+        <div id="ranked-board-summary" class="role-summary-bar panel"></div>
+
+        <div class="ranked-board-grid">
+          <div class="panel draft-board-card draft-board-card--bans">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">🚫 Bans</h2>
+                <p class="panel-subtitle">Excluded from recommendations</p>
+              </div>
+              <button type="button" id="ranked-clear-bans-btn" class="btn btn--subtle btn--xs">Clear</button>
+            </div>
+            <div id="ranked-bans-list" class="draft-slots-grid draft-slots-grid--bans"></div>
+          </div>
+
+          <div class="panel draft-board-card draft-board-card--ally">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">🛡 Your Team Draft</h2>
+                <p class="panel-subtitle">Up to 6 allied picks</p>
+              </div>
+              <button type="button" id="ranked-clear-ally-btn" class="btn btn--subtle btn--xs">Clear</button>
+            </div>
+            <div id="ranked-ally-slots" class="draft-slots-grid"></div>
+          </div>
+
+          <div class="panel draft-board-card draft-board-card--enemy">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">⚔ Enemy Picks</h2>
+                <p class="panel-subtitle">Optional counter-pick awareness</p>
+              </div>
+              <button type="button" id="ranked-clear-enemy-btn" class="btn btn--subtle btn--xs">Clear</button>
+            </div>
+            <div id="ranked-enemy-slots" class="draft-slots-grid"></div>
+          </div>
+        </div>
+
+        <div class="panel ranked-active-tu-panel">
+          <span class="control-label">Active Team-Ups on Your Team</span>
+          <div id="ranked-active-teamups" class="ranked-active-teamups"></div>
+        </div>
+
+        <div class="ranked-main-layout">
+          <div class="ranked-left-col">
+            <div class="panel ranked-picker-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Hero Draft Board</h2>
+                  <p class="panel-subtitle">Select an action mode, then click any hero</p>
+                </div>
+              </div>
+
+              <div id="ranked-click-mode-row" class="filter-row"></div>
+
+              <div class="ranked-picker-filters">
+                <input
+                  type="search"
+                  id="ranked-search-input"
+                  class="text-input text-input--search"
+                  placeholder="Quick find hero..."
+                />
+                <div id="ranked-role-filter-row" class="filter-row"></div>
+              </div>
+
+              <div id="ranked-hero-picker" class="ranked-hero-picker"></div>
+            </div>
+
+            <div class="panel ranked-recs-panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">✨ Recommended Next Picks</h2>
+                  <p class="panel-subtitle">Live-scored by Team-Ups, Multi-Team-Up chains, Comp, Role &amp; Counters — click to draft</p>
+                </div>
+              </div>
+              <div id="ranked-recommendations-list" class="ranked-recommendations-list"></div>
+            </div>
+          </div>
+
+          <aside id="ranked-inspector-panel" class="panel ranked-inspector-panel" aria-live="polite"></aside>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
