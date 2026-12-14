@@ -6,6 +6,7 @@ import {
   escapeHtml,
   evaluateCandidate,
   getHeroSynergy,
+  getTeamArchetypeCounts,
   getTeamRoleCounts,
   isTeamUpActiveForSet
 } from './synergyEngine.js';
