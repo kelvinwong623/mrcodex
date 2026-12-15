@@ -1,6 +1,14 @@
 import { HEROES, HERO_BY_ID, ROLES, ROLE_META } from '../data/heroes.js';
 import { renderHeroPortraitHtml } from './avatar.js';
 import {
+  clearLocalAccounts,
+  computeTargetBans,
+  loadLocalAccounts,
+  parsePlayerQueries,
+  saveLocalAccounts,
+  scoutPlayers
+} from './liveScoutService.js';
+import {
   NORMALIZED_TEAM_UPS,
   TEAM_UPS_BY_HERO,
   escapeHtml,
@@ -12,19 +20,46 @@ import {
 } from './synergyEngine.js';
 
 let draftState = {
+  mode: 'offline', // 'offline' | 'live'
   bannedIds: [],
   allyIds: [],
   enemyIds: [],
   inspectedHeroId: HERO_BY_ID['deadpool'] ? 'deadpool' : HEROES[0]?.id || null,
   clickMode: 'inspect', // 'inspect' | 'ally' | 'enemy' | 'ban'
   search: '',
-  roleFilter: 'ALL'
+  roleFilter: 'ALL',
+  live: {
+    loading: false,
+    isDemo: false,
+    statusMessage: '',
+    statusKind: 'info', // 'info' | 'warn' | 'success'
+    allyReports: [],
+    enemyReports: []
+  }
 };
 
 let dom = null;
 
 function getDomRefs() {
   return {
+    modeOfflineBtn: document.getElementById('ranked-mode-offline-btn'),
+    modeLiveBtn: document.getElementById('ranked-mode-live-btn'),
+    modeDesc: document.getElementById('ranked-mode-desc'),
+    livePanel: document.getElementById('ranked-live-panel'),
+    liveSelfInput: document.getElementById('live-self-input'),
+    liveAlliesInput: document.getElementById('live-allies-input'),
+    liveEnemiesInput: document.getElementById('live-enemies-input'),
+    liveSaveLocalBtn: document.getElementById('live-save-local-btn'),
+    liveScoutAllyBtn: document.getElementById('live-scout-ally-btn'),
+    liveWipeLocalBtn: document.getElementById('live-wipe-local-btn'),
+    liveAllySummary: document.getElementById('live-ally-summary'),
+    liveScoutEnemyBtn: document.getElementById('live-scout-enemy-btn'),
+    liveDemoLobbyBtn: document.getElementById('live-demo-lobby-btn'),
+    liveClearScoutBtn: document.getElementById('live-clear-scout-btn'),
+    liveScoutStatus: document.getElementById('live-scout-status'),
+    liveApplyTopBansBtn: document.getElementById('live-apply-top-bans-btn'),
+    liveTargetBans: document.getElementById('live-target-bans'),
+    liveEnemyReports: document.getElementById('live-enemy-reports'),
     boardSummary: document.getElementById('ranked-board-summary'),
     bansList: document.getElementById('ranked-bans-list'),
     clearBansBtn: document.getElementById('ranked-clear-bans-btn'),
@@ -666,8 +701,365 @@ function renderRecommendations() {
   });
 }
 
+function persistLiveInputs() {
+  saveLocalAccounts({
+    selfQuery: dom?.liveSelfInput?.value || '',
+    allyQueriesRaw: dom?.liveAlliesInput?.value || '',
+    enemyQueriesRaw: dom?.liveEnemiesInput?.value || ''
+  });
+}
+
+function hydrateLiveInputs() {
+  const saved = loadLocalAccounts();
+  if (dom?.liveSelfInput) dom.liveSelfInput.value = saved.selfQuery;
+  if (dom?.liveAlliesInput) dom.liveAlliesInput.value = saved.allyQueriesRaw;
+  if (dom?.liveEnemiesInput) dom.liveEnemiesInput.value = saved.enemyQueriesRaw;
+}
+
+function normalizeScoutResult(res) {
+  if (Array.isArray(res)) {
+    return { reports: res, globalErrorCode: null, globalMessage: '' };
+  }
+  return {
+    reports: Array.isArray(res?.reports) ? res.reports : [],
+    globalErrorCode: res?.globalErrorCode || null,
+    globalMessage: res?.globalMessage || ''
+  };
+}
+
+async function runAllyScout(useDemo = false) {
+  const selfQ = dom?.liveSelfInput?.value?.trim() || '';
+  const allyList = parsePlayerQueries(dom?.liveAlliesInput?.value || '');
+  const queries = [...new Set([selfQ, ...allyList].filter(Boolean))].slice(0, 6);
+  if (!useDemo) persistLiveInputs();
+
+  draftState.live.loading = true;
+  draftState.live.statusKind = 'info';
+  draftState.live.statusMessage = useDemo ? 'Loading demo squad...' : 'Scouting linked squad mains...';
+  renderLivePanel();
+
+  const raw = await scoutPlayers(queries, { useDemo, side: 'ally' });
+  const { reports, globalMessage } = normalizeScoutResult(raw);
+
+  draftState.live.loading = false;
+  draftState.live.allyReports = reports;
+  if (globalMessage && reports.some((r) => !r.ok)) {
+    draftState.live.statusKind = 'warn';
+    draftState.live.statusMessage = globalMessage;
+  } else {
+    draftState.live.statusKind = 'success';
+    draftState.live.statusMessage = useDemo
+      ? 'Protected demo squad mains loaded.'
+      : `Protected mains loaded for ${reports.filter((r) => r.ok).length} linked squad member(s).`;
+  }
+  renderLivePanel();
+}
+
+async function runEnemyScout(useDemo = false) {
+  const queries = parsePlayerQueries(dom?.liveEnemiesInput?.value || '');
+  if (!useDemo) persistLiveInputs();
+
+  draftState.live.loading = true;
+  draftState.live.isDemo = useDemo;
+  draftState.live.statusKind = 'info';
+  draftState.live.statusMessage = useDemo
+    ? 'Loading sample enemy lobby...'
+    : `Scouting ${queries.length} opponent(s) via /api/scout...`;
+  renderLivePanel();
+
+  const rawEnemy = await scoutPlayers(queries, { useDemo, side: 'enemy' });
+  const { reports: enemyReports, globalMessage } = normalizeScoutResult(rawEnemy);
+
+  // If in demo mode and no allies were scouted yet, load demo allies automatically so Ally Protection showcases cleanly
+  if (useDemo && draftState.live.allyReports.length === 0) {
+    const allySelf = dom?.liveSelfInput?.value?.trim();
+    const allyList = parsePlayerQueries(dom?.liveAlliesInput?.value || '');
+    const rawAlly = await scoutPlayers([allySelf, ...allyList].filter(Boolean), { useDemo: true, side: 'ally' });
+    draftState.live.allyReports = normalizeScoutResult(rawAlly).reports;
+  }
+
+  draftState.live.loading = false;
+  draftState.live.enemyReports = enemyReports;
+
+  const okCount = enemyReports.filter((r) => r.ok).length;
+  if (globalMessage && okCount === 0) {
+    draftState.live.statusKind = 'warn';
+    draftState.live.statusMessage = globalMessage;
+  } else if (okCount === 0) {
+    draftState.live.statusKind = 'warn';
+    draftState.live.statusMessage = 'No public enemy profiles returned. Check spelling/UID or try Demo Lobby.';
+  } else {
+    draftState.live.statusKind = useDemo ? 'info' : 'success';
+    draftState.live.statusMessage = useDemo
+      ? `DEMO LOBBY — Showing ${okCount} sample enemy profiles, seasonal mains & match histories.`
+      : `Scouted ${okCount}/${enemyReports.length} opponent(s) successfully.`;
+  }
+  renderLivePanel();
+}
+
+function renderLiveModeHeader() {
+  const isLive = draftState.mode === 'live';
+  dom.modeOfflineBtn?.classList.toggle('btn--active-mode', !isLive);
+  dom.modeLiveBtn?.classList.toggle('btn--active-mode', isLive);
+  dom.livePanel?.classList.toggle('hidden', !isLive);
+  if (dom.modeDesc) {
+    dom.modeDesc.textContent = isLive
+      ? 'Live Rank Drafter — local UID linking, enemy seasonal mains, recent matches & Target Bans.'
+      : 'Offline Strategy Mode — pure Team-Ups, comp archetypes, and manual Picks & Bans.';
+  }
+}
+
+function renderLivePanel() {
+  renderLiveModeHeader();
+  if (draftState.mode !== 'live' || !dom.livePanel) return;
+
+  // Ally summary
+  if (dom.liveAllySummary) {
+    const okAllies = draftState.live.allyReports.filter((r) => r.ok && r.player);
+    if (okAllies.length === 0) {
+      dom.liveAllySummary.innerHTML =
+        '<span class="empty-muted">Enter your username/UID and click <strong>Save Locally</strong> or <strong>Scout Squad</strong> to shield your team\'s mains.</span>';
+    } else {
+      dom.liveAllySummary.innerHTML = okAllies
+        .map((rep) => {
+          const mains = (rep.player.topHeroes || [])
+            .slice(0, 2)
+            .map((h) => (h.hero ? `${h.hero.name} (${h.winRate}%)` : h.heroName))
+            .join(', ');
+          return `<div class="ally-protect-pill"><strong>🛡 ${escapeHtml(rep.player.name)}</strong>: ${escapeHtml(mains || 'No ranked hero data')}</div>`;
+        })
+        .join('');
+    }
+  }
+
+  // Scout status
+  if (dom.liveScoutStatus) {
+    if (!draftState.live.statusMessage) {
+      dom.liveScoutStatus.innerHTML =
+        '<span class="empty-muted">Paste enemy names/UIDs or click <strong>⚡ Try Demo Lobby</strong> to preview Target Bans.</span>';
+    } else {
+      dom.liveScoutStatus.innerHTML = `<div class="live-status-pill live-status-pill--${escapeHtml(draftState.live.statusKind)}">${escapeHtml(draftState.live.statusMessage)}</div>`;
+    }
+  }
+
+  // Target bans
+  const targetBans = computeTargetBans({
+    enemyReports: draftState.live.enemyReports,
+    allyReports: draftState.live.allyReports,
+    bannedIds: draftState.bannedIds
+  });
+
+  if (dom.liveApplyTopBansBtn) {
+    const actionable = targetBans.filter((t) => !t.alreadyBanned && !t.isAllyMain);
+    dom.liveApplyTopBansBtn.disabled = actionable.length === 0;
+  }
+
+  if (dom.liveTargetBans) {
+    if (targetBans.length === 0) {
+      dom.liveTargetBans.innerHTML =
+        '<div class="empty-muted">Scout an enemy lobby (or try Demo Lobby) to rank high-priority Target Bans.</div>';
+    } else {
+      dom.liveTargetBans.innerHTML = targetBans
+        .slice(0, 6)
+        .map((item) => {
+          const meta = ROLE_META[item.hero.role] || ROLE_META['Multi-Role'];
+          const enemyText = item.threatenedBy
+            .map((t) => `${t.playerName} (${t.matches}g · ${t.winRate}%)`)
+            .join(', ');
+          return `
+            <div class="target-ban-card ${item.isOneTrickThreat ? 'target-ban-card--onetrick' : ''} ${item.isAllyMain ? 'target-ban-card--protected' : ''}" style="--hero-border:${meta.border}">
+              <div class="target-ban-card__left">
+                ${renderHeroPortraitHtml(item.hero, meta, 'chain-emblem')}
+                <div>
+                  <div class="target-ban-card__title">
+                    <strong>${escapeHtml(item.hero.name)}</strong>
+                    <span class="role-tag role-tag--xs" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(item.hero.role)}</span>
+                    ${item.isOneTrickThreat ? '<span class="ban-alert-pill ban-alert-pill--danger">ONE-TRICK ALERT</span>' : ''}
+                    ${item.isAllyMain ? '<span class="ban-alert-pill ban-alert-pill--ally">🛡 ALLY MAIN (PROTECT)</span>' : ''}
+                    ${item.alreadyBanned ? '<span class="ban-alert-pill ban-alert-pill--done">BANNED</span>' : ''}
+                  </div>
+                  <div class="target-ban-card__meta">${escapeHtml(enemyText)}</div>
+                  ${
+                    item.reasons.length > 0
+                      ? `<div class="target-ban-card__reasons">${item.reasons.map((r) => `<span class="reason-chip">${escapeHtml(r)}</span>`).join('')}</div>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn ${item.alreadyBanned ? 'btn--subtle' : 'btn--danger-outline'} btn--xs"
+                data-live-ban="${escapeHtml(item.heroId)}"
+                ${item.alreadyBanned ? 'disabled' : ''}
+              >
+                ${item.alreadyBanned ? '✓ Banned' : '🚫 Ban'}
+              </button>
+            </div>
+          `;
+        })
+        .join('');
+
+      dom.liveTargetBans.querySelectorAll('[data-live-ban]').forEach((btn) => {
+        btn.addEventListener('click', () => addBan(btn.dataset.liveBan));
+      });
+    }
+  }
+
+  // Per-enemy scout cards
+  if (dom.liveEnemyReports) {
+    if (draftState.live.enemyReports.length === 0) {
+      dom.liveEnemyReports.innerHTML =
+        '<div class="empty-muted">No scouted opponents yet.</div>';
+    } else {
+      dom.liveEnemyReports.innerHTML = draftState.live.enemyReports
+        .map((rep) => {
+          if (!rep.ok || !rep.player) {
+            return `
+              <article class="enemy-scout-card enemy-scout-card--error">
+                <div class="enemy-scout-card__head">
+                  <strong>${escapeHtml(rep.query || 'Player')}</strong>
+                  <span class="store-cat-pill">${escapeHtml(rep.code || 'ERROR')}</span>
+                </div>
+                <p class="empty-muted">${escapeHtml(rep.message || 'Could not load profile.')}</p>
+              </article>
+            `;
+          }
+
+          const p = rep.player;
+          const totalMatches = (p.topHeroes || []).reduce((acc, h) => acc + (h.matches || 0), 0);
+          const topHtml = (p.topHeroes || [])
+            .slice(0, 4)
+            .map((h) => {
+              const heroObj = h.hero;
+              const meta = heroObj ? ROLE_META[heroObj.role] || ROLE_META['Multi-Role'] : ROLE_META.Duelist;
+              const share = totalMatches > 0 ? h.matches / totalMatches : 0;
+              const isOT = (share >= 0.42 && h.matches >= 10) || (h.winRate >= 58 && h.matches >= 25);
+              const hid = h.heroId;
+              const isBanned = hid && draftState.bannedIds.includes(hid);
+              const isEnemy = hid && draftState.enemyIds.includes(hid);
+
+              return `
+                <div class="scout-hero-row">
+                  <div class="scout-hero-row__info">
+                    ${heroObj ? renderHeroPortraitHtml(heroObj, meta, 'chain-emblem') : ''}
+                    <div>
+                      <div class="scout-hero-row__name">
+                        <strong>${escapeHtml(h.heroName)}</strong>
+                        ${isOT ? '<span class="ban-alert-pill ban-alert-pill--danger">Main</span>' : ''}
+                      </div>
+                      <span class="scout-hero-row__stats">${h.matches}g • ${h.winRate}% WR${h.mvps ? ` • ${h.mvps} MVP` : ''}</span>
+                    </div>
+                  </div>
+                  ${
+                    hid
+                      ? `<div class="scout-hero-row__actions">
+                          <button type="button" class="btn btn--subtle btn--xs" data-live-ban="${escapeHtml(hid)}" ${isBanned ? 'disabled' : ''}>${isBanned ? 'Banned' : '🚫'}</button>
+                          <button type="button" class="btn btn--subtle btn--xs" data-live-enemy="${escapeHtml(hid)}" ${isEnemy ? 'disabled' : ''}>${isEnemy ? 'Enemy' : '+ Foe'}</button>
+                        </div>`
+                      : ''
+                  }
+                </div>
+              `;
+            })
+            .join('');
+
+          const recentHtml = (p.recentMatches || [])
+            .slice(0, 5)
+            .map(
+              (m) => `
+              <span class="recent-match-chip recent-match-chip--${String(m.result || 'L').toLowerCase()}">
+                <strong>${escapeHtml(m.result)}</strong> ${escapeHtml(m.heroName)}${m.kda ? ` (${escapeHtml(m.kda)})` : ''}
+              </span>
+            `
+            )
+            .join('');
+
+          return `
+            <article class="enemy-scout-card">
+              <div class="enemy-scout-card__head">
+                <div>
+                  <h3 class="enemy-scout-card__name">${escapeHtml(p.name)}</h3>
+                  <span class="enemy-scout-card__rank">${escapeHtml(p.rank || 'Ranked')}${rep.isDemo ? ' • Demo' : ''}</span>
+                </div>
+              </div>
+              <div class="scout-section-label">Season Most Played</div>
+              <div class="scout-heroes-list">${topHtml || '<span class="empty-muted">No seasonal hero stats</span>'}</div>
+              <div class="scout-section-label">Recent Matches</div>
+              <div class="recent-matches-row">${recentHtml || '<span class="empty-muted">No recent match history</span>'}</div>
+            </article>
+          `;
+        })
+        .join('');
+
+      dom.liveEnemyReports.querySelectorAll('[data-live-ban]').forEach((btn) => {
+        btn.addEventListener('click', () => addBan(btn.dataset.liveBan));
+      });
+      dom.liveEnemyReports.querySelectorAll('[data-live-enemy]').forEach((btn) => {
+        btn.addEventListener('click', () => addEnemyPick(btn.dataset.liveEnemy));
+      });
+    }
+  }
+}
+
 export function initRankedDraftView() {
   dom = getDomRefs();
+  hydrateLiveInputs();
+
+  dom.modeOfflineBtn?.addEventListener('click', () => {
+    draftState.mode = 'offline';
+    renderRankedDraftView();
+  });
+
+  dom.modeLiveBtn?.addEventListener('click', () => {
+    draftState.mode = 'live';
+    renderRankedDraftView();
+  });
+
+  dom.liveSaveLocalBtn?.addEventListener('click', () => {
+    persistLiveInputs();
+    draftState.live.statusKind = 'success';
+    draftState.live.statusMessage = 'Saved account & squad links strictly to this browser (localStorage).';
+    renderLivePanel();
+  });
+
+  dom.liveScoutAllyBtn?.addEventListener('click', () => runAllyScout(false));
+  dom.liveScoutEnemyBtn?.addEventListener('click', () => runEnemyScout(false));
+  dom.liveDemoLobbyBtn?.addEventListener('click', () => runEnemyScout(true));
+
+  dom.liveWipeLocalBtn?.addEventListener('click', () => {
+    clearLocalAccounts();
+    if (dom.liveSelfInput) dom.liveSelfInput.value = '';
+    if (dom.liveAlliesInput) dom.liveAlliesInput.value = '';
+    if (dom.liveEnemiesInput) dom.liveEnemiesInput.value = '';
+    draftState.live.allyReports = [];
+    draftState.live.enemyReports = [];
+    draftState.live.isDemo = false;
+    draftState.live.statusKind = 'info';
+    draftState.live.statusMessage = 'Cleared all locally saved account links from this browser.';
+    renderLivePanel();
+  });
+
+  dom.liveClearScoutBtn?.addEventListener('click', () => {
+    draftState.live.enemyReports = [];
+    draftState.live.isDemo = false;
+    draftState.live.statusMessage = '';
+    renderLivePanel();
+  });
+
+  dom.liveApplyTopBansBtn?.addEventListener('click', () => {
+    const bans = computeTargetBans({
+      enemyReports: draftState.live.enemyReports,
+      allyReports: draftState.live.allyReports,
+      bannedIds: draftState.bannedIds
+    }).filter((b) => !b.alreadyBanned && !b.isAllyMain);
+
+    for (const target of bans.slice(0, 2)) {
+      if (draftState.bannedIds.length < 6 && !draftState.bannedIds.includes(target.heroId)) {
+        draftState.bannedIds.push(target.heroId);
+      }
+    }
+    renderRankedDraftView();
+  });
 
   dom.clearBansBtn?.addEventListener('click', () => {
     draftState.bannedIds = [];
@@ -694,6 +1086,7 @@ export function initRankedDraftView() {
 
 export function renderRankedDraftView() {
   if (!dom) dom = getDomRefs();
+  renderLivePanel();
   renderBoardSummary();
   renderBansBoard();
   renderTeamSlots(dom.allySlots, draftState.allyIds, 'ally');

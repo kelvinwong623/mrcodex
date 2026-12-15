@@ -416,6 +416,119 @@
 
       <!-- ==================== TAB 5: RANK DRAFTER & SYNERGY ==================== -->
       <section id="ranked-view" class="tab-view hidden" aria-label="Rank Drafter and Synergy">
+        <div class="panel ranked-mode-bar">
+          <div class="ranked-mode-bar__left">
+            <div class="mode-switcher" role="group" aria-label="Rank Drafter mode">
+              <button type="button" id="ranked-mode-offline-btn" class="btn btn--secondary btn--active-mode">
+                🧭 Offline Rank Drafter
+              </button>
+              <button type="button" id="ranked-mode-live-btn" class="btn btn--secondary">
+                📡 Live Rank Drafter
+              </button>
+            </div>
+            <p id="ranked-mode-desc" class="ranked-mode-desc">
+              Offline Strategy Mode — pure Team-Ups, comp archetypes, and manual Picks &amp; Bans.
+            </p>
+          </div>
+          <span class="pool-pill">100% Browser-Safe • Zero Overlay</span>
+        </div>
+
+        <div id="ranked-live-panel" class="ranked-live-panel hidden" aria-label="Live Lobby Scout and Target Bans">
+          <div class="live-privacy-callout">
+            <span>🔒</span>
+            <span>
+              <strong>Browser-Local Only</strong> — Linked usernames and UIDs stay strictly in your browser
+              <code>localStorage</code> and are never saved on a server. Public profile stats only (private in-game profiles cannot be queried).
+            </span>
+          </div>
+
+          <div class="live-scout-grid">
+            <article class="panel live-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">🛡 Linked Local Account &amp; Squad</h2>
+                  <p class="panel-subtitle">Protect your squad's mains from Target Ban suggestions</p>
+                </div>
+              </div>
+              <div class="live-form-stack">
+                <div class="field-block">
+                  <label for="live-self-input" class="control-label">Your Marvel Rivals Username or UID</label>
+                  <input
+                    type="text"
+                    id="live-self-input"
+                    class="text-input"
+                    placeholder="e.g. Kelvin623 or 104829103"
+                  />
+                </div>
+                <div class="field-block">
+                  <label for="live-allies-input" class="control-label">Teammates (optional, comma or newline separated)</label>
+                  <textarea
+                    id="live-allies-input"
+                    class="text-input live-textarea"
+                    rows="2"
+                    placeholder="Friend1, Friend2..."
+                  ></textarea>
+                </div>
+                <div class="live-btn-row">
+                  <button type="button" id="live-save-local-btn" class="btn btn--secondary btn--sm">💾 Save Locally</button>
+                  <button type="button" id="live-scout-ally-btn" class="btn btn--subtle btn--sm">🛡 Scout Squad</button>
+                  <button type="button" id="live-wipe-local-btn" class="btn btn--danger-outline btn--sm">🗑 Forget Local Data</button>
+                </div>
+              </div>
+              <div id="live-ally-summary" class="live-ally-summary"></div>
+            </article>
+
+            <article class="panel live-card">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">🔍 Enemy Lobby Scout</h2>
+                  <p class="panel-subtitle">Query seasonal mains &amp; recent matches for instant Target Bans</p>
+                </div>
+              </div>
+              <div class="live-form-stack">
+                <div class="field-block">
+                  <label for="live-enemies-input" class="control-label">Enemy Usernames or UIDs (up to 6)</label>
+                  <textarea
+                    id="live-enemies-input"
+                    class="text-input live-textarea"
+                    rows="3"
+                    placeholder="Paste enemy names or UIDs (one per line or comma separated)..."
+                  ></textarea>
+                </div>
+                <div class="live-btn-row">
+                  <button type="button" id="live-scout-enemy-btn" class="btn btn--roll btn--sm">🔍 Scout Enemies</button>
+                  <button type="button" id="live-demo-lobby-btn" class="btn btn--secondary btn--sm">⚡ Try Demo Lobby</button>
+                  <button type="button" id="live-clear-scout-btn" class="btn btn--subtle btn--sm">Clear</button>
+                </div>
+              </div>
+              <div id="live-scout-status" class="live-scout-status"></div>
+            </article>
+          </div>
+
+          <div class="panel live-target-bans-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">🎯 Recommended Target Bans</h2>
+                <p class="panel-subtitle">Ranked by one-trick threats, seasonal win rate &amp; recent matches (ally mains protected)</p>
+              </div>
+              <button type="button" id="live-apply-top-bans-btn" class="btn btn--secondary btn--sm" disabled>
+                🚫 Apply Top 2 Bans
+              </button>
+            </div>
+            <div id="live-target-bans" class="live-target-bans"></div>
+          </div>
+
+          <div class="panel live-enemy-reports-panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">📊 Scouted Enemy Profiles &amp; Recent History</h2>
+                <p class="panel-subtitle">Click Ban or + Enemy directly from any opponent's seasonal pool</p>
+              </div>
+            </div>
+            <div id="live-enemy-reports" class="live-enemy-reports"></div>
+          </div>
+        </div>
+
         <div id="ranked-board-summary" class="role-summary-bar panel"></div>
 
         <div class="ranked-board-grid">

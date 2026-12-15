@@ -3610,3 +3610,321 @@ select:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   Offline & Live Rank Drafter Dual Mode
+   ============================================================================ */
+.ranked-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ranked-mode-bar__left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.ranked-mode-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.ranked-live-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.live-privacy-callout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(12, 74, 110, 0.24);
+  color: #e2e8f0;
+  font-size: 0.84rem;
+}
+
+.live-privacy-callout code {
+  color: #7dd3fc;
+}
+
+.live-scout-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.live-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.live-textarea {
+  resize: vertical;
+  min-height: 58px;
+  font-family: inherit;
+}
+
+.live-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-ally-summary,
+.live-scout-status {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ally-protect-pill {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(6, 78, 59, 0.25);
+  color: #a7f3d0;
+  font-size: 0.8rem;
+}
+
+.live-status-pill {
+  width: 100%;
+  padding: 8px 11px;
+  border-radius: 9px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.live-status-pill--info {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #bae6fd;
+}
+
+.live-status-pill--success {
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  color: #a7f3d0;
+}
+
+.live-status-pill--warn {
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+}
+
+.live-target-bans {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.target-ban-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--hero-border, rgba(148, 163, 184, 0.25));
+  background: rgba(15, 23, 42, 0.78);
+}
+
+.target-ban-card--onetrick {
+  border-color: rgba(251, 113, 133, 0.52);
+}
+
+.target-ban-card--protected {
+  border-color: rgba(52, 211, 153, 0.45);
+  opacity: 0.88;
+}
+
+.target-ban-card__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.target-ban-card__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.target-ban-card__meta {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.target-ban-card__reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.ban-alert-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ban-alert-pill--danger {
+  background: rgba(251, 113, 133, 0.18);
+  color: #fda4af;
+  border: 1px solid rgba(251, 113, 133, 0.48);
+}
+
+.ban-alert-pill--ally {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.45);
+}
+
+.ban-alert-pill--done {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+.live-enemy-reports {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.enemy-scout-card {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.78);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.enemy-scout-card--error {
+  border-color: rgba(250, 204, 21, 0.4);
+}
+
+.enemy-scout-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.enemy-scout-card__name {
+  margin: 0;
+  font-size: 0.96rem;
+  color: #f8fafc;
+}
+
+.enemy-scout-card__rank {
+  font-size: 0.75rem;
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.scout-section-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  font-weight: 800;
+}
+
+.scout-heroes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scout-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.scout-hero-row__info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scout-hero-row__name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  color: #f8fafc;
+}
+
+.scout-hero-row__stats {
+  font-size: 0.72rem;
+  color: #94a3b8;
+}
+
+.scout-hero-row__actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.recent-matches-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.recent-match-chip {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.71rem;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(9, 13, 22, 0.65);
+  color: #cbd5e1;
+}
+
+.recent-match-chip--w {
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #a7f3d0;
+}
+
+.recent-match-chip--l {
+  border-color: rgba(251, 113, 133, 0.4);
+  color: #fecdd3;
+}
+
+@media (max-width: 1100px) {
+  .live-enemy-reports {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 820px) {
+  .live-scout-grid,
+  .live-target-bans,
+  .live-enemy-reports {
+    grid-template-columns: 1fr;
+  }
+}
