@@ -1151,7 +1151,10 @@ initHeroCodexView({
 });
 
 initPatchNotesView();
-initRankedDraftView();
+initRankedDraftView({
+  getProfiles: () => state.profiles,
+  onToast: showToast
+});
 initTeamBuilderView({ onToast: showToast });
 initEventsStoreView();
 

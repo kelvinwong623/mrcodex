@@ -1,13 +1,19 @@
 import { HEROES, HERO_BY_ID, ROLES, ROLE_META } from '../data/heroes.js';
+import {
+  OFFICIAL_META_INFO,
+  OFFICIAL_RANK_TIERS,
+  getOfficialHeroStat,
+  getOfficialLineups,
+  getOfficialRankings
+} from '../data/officialMetaStats.js';
 import { renderHeroPortraitHtml } from './avatar.js';
 import {
-  clearLocalAccounts,
-  computeTargetBans,
-  loadLocalAccounts,
-  parsePlayerQueries,
-  saveLocalAccounts,
-  scoutPlayers
-} from './liveScoutService.js';
+  analyzeDraftBoard,
+  computeRankAwareRecommendations,
+  computeSmartBans,
+  loadDraftPrefs,
+  saveDraftPrefs
+} from './draftIntelligence.js';
 import {
   NORMALIZED_TEAM_UPS,
   TEAM_UPS_BY_HERO,
@@ -19,47 +25,57 @@ import {
   isTeamUpActiveForSet
 } from './synergyEngine.js';
 
+const TIER_CLASS_MAP = {
+  'S+': 's-plus',
+  S: 's',
+  A: 'a',
+  B: 'b',
+  C: 'c'
+};
+
+const initialPrefs = loadDraftPrefs();
+const VALID_RANK_KEYS = new Set(OFFICIAL_RANK_TIERS.map((r) => r.key));
+
 let draftState = {
-  mode: 'offline', // 'offline' | 'live'
+  platform: initialPrefs.platform === 'console' ? 'console' : 'pc',
+  rank: VALID_RANK_KEYS.has(initialPrefs.rank) ? initialPrefs.rank : 'all',
+  favoriteHeroIds: initialPrefs.favoriteHeroIds || [],
+  favPickerOpen: false,
+  favSearch: '',
+  favRoleFilter: 'ALL',
+  metaTab: 'heroes', // 'heroes' | 'comps'
+  metaRoleFilter: 'ALL', // 'ALL' | 'Vanguard' | 'Duelist' | 'Strategist'
+  metaSortBy: 'winRate', // 'winRate' | 'banRate' | 'pickRate'
   bannedIds: [],
   allyIds: [],
   enemyIds: [],
   inspectedHeroId: HERO_BY_ID['deadpool'] ? 'deadpool' : HEROES[0]?.id || null,
   clickMode: 'inspect', // 'inspect' | 'ally' | 'enemy' | 'ban'
   search: '',
-  roleFilter: 'ALL',
-  live: {
-    loading: false,
-    isDemo: false,
-    statusMessage: '',
-    statusKind: 'info', // 'info' | 'warn' | 'success'
-    allyReports: [],
-    enemyReports: []
-  }
+  roleFilter: 'ALL'
+};
+
+let callbacks = {
+  getProfiles: () => [],
+  onToast: null
 };
 
 let dom = null;
 
 function getDomRefs() {
   return {
-    modeOfflineBtn: document.getElementById('ranked-mode-offline-btn'),
-    modeLiveBtn: document.getElementById('ranked-mode-live-btn'),
-    modeDesc: document.getElementById('ranked-mode-desc'),
-    livePanel: document.getElementById('ranked-live-panel'),
-    liveSelfInput: document.getElementById('live-self-input'),
-    liveAlliesInput: document.getElementById('live-allies-input'),
-    liveEnemiesInput: document.getElementById('live-enemies-input'),
-    liveSaveLocalBtn: document.getElementById('live-save-local-btn'),
-    liveScoutAllyBtn: document.getElementById('live-scout-ally-btn'),
-    liveWipeLocalBtn: document.getElementById('live-wipe-local-btn'),
-    liveAllySummary: document.getElementById('live-ally-summary'),
-    liveScoutEnemyBtn: document.getElementById('live-scout-enemy-btn'),
-    liveDemoLobbyBtn: document.getElementById('live-demo-lobby-btn'),
-    liveClearScoutBtn: document.getElementById('live-clear-scout-btn'),
-    liveScoutStatus: document.getElementById('live-scout-status'),
-    liveApplyTopBansBtn: document.getElementById('live-apply-top-bans-btn'),
-    liveTargetBans: document.getElementById('live-target-bans'),
-    liveEnemyReports: document.getElementById('live-enemy-reports'),
+    platformPcBtn: document.getElementById('ranked-platform-pc-btn'),
+    platformConsoleBtn: document.getElementById('ranked-platform-console-btn'),
+    tierSelect: document.getElementById('ranked-tier-select'),
+    metaSourceLink: document.getElementById('ranked-meta-source-link'),
+    toggleFavPickerBtn: document.getElementById('ranked-toggle-fav-picker-btn'),
+    importProfileSelect: document.getElementById('ranked-import-profile-select'),
+    clearFavsBtn: document.getElementById('ranked-clear-favs-btn'),
+    favChips: document.getElementById('ranked-fav-chips'),
+    favPicker: document.getElementById('ranked-fav-picker'),
+    favSearchInput: document.getElementById('ranked-fav-search-input'),
+    favRoleFilterRow: document.getElementById('ranked-fav-role-filter-row'),
+    favPickerGrid: document.getElementById('ranked-fav-picker-grid'),
     boardSummary: document.getElementById('ranked-board-summary'),
     bansList: document.getElementById('ranked-bans-list'),
     clearBansBtn: document.getElementById('ranked-clear-bans-btn'),
@@ -68,13 +84,67 @@ function getDomRefs() {
     enemySlots: document.getElementById('ranked-enemy-slots'),
     clearEnemyBtn: document.getElementById('ranked-clear-enemy-btn'),
     activeTeamUpsBar: document.getElementById('ranked-active-teamups'),
+    smartBansSubtitle: document.getElementById('ranked-smart-bans-subtitle'),
+    applyTopBansBtn: document.getElementById('ranked-apply-top-bans-btn'),
+    smartBansList: document.getElementById('ranked-smart-bans-list'),
+    matchupRadar: document.getElementById('ranked-matchup-radar'),
     modeRow: document.getElementById('ranked-click-mode-row'),
     searchInput: document.getElementById('ranked-search-input'),
     roleFilterRow: document.getElementById('ranked-role-filter-row'),
     heroPicker: document.getElementById('ranked-hero-picker'),
     inspectorPanel: document.getElementById('ranked-inspector-panel'),
-    recommendationsList: document.getElementById('ranked-recommendations-list')
+    recommendationsList: document.getElementById('ranked-recommendations-list'),
+    metaExplorerSubtitle: document.getElementById('ranked-meta-explorer-subtitle'),
+    metaTabHeroesBtn: document.getElementById('meta-tab-heroes-btn'),
+    metaTabCompsBtn: document.getElementById('meta-tab-comps-btn'),
+    metaControls: document.getElementById('ranked-meta-controls'),
+    metaContent: document.getElementById('ranked-meta-content')
   };
+}
+
+function getPlatformLabel(platform = draftState.platform) {
+  return platform === 'console' ? 'Console' : 'PC';
+}
+
+function getRankLabel(rankKey = draftState.rank) {
+  return OFFICIAL_RANK_TIERS.find((r) => r.key === rankKey)?.label || 'All Ranks';
+}
+
+function formatTierBadgeHtml(tier, extraClass = '') {
+  if (!tier) {
+    return `<span class="tier-badge tier-badge--pending ${extraClass}">Pending</span>`;
+  }
+  const cls = TIER_CLASS_MAP[tier] || 'b';
+  return `<span class="tier-badge tier-badge--${cls} ${extraClass}">${escapeHtml(tier)}</span>`;
+}
+
+function matchesRoleFilter(hero, roleFilter) {
+  if (!hero) return false;
+  if (roleFilter === 'ALL') return true;
+  if (roleFilter === 'Multi-Role') return hero.role === 'Multi-Role';
+  return Array.isArray(hero.roles) && hero.roles.includes(roleFilter);
+}
+
+function persistPrefs() {
+  const saved = saveDraftPrefs({
+    platform: draftState.platform,
+    rank: draftState.rank,
+    favoriteHeroIds: draftState.favoriteHeroIds
+  });
+  draftState.platform = saved.platform;
+  draftState.rank = VALID_RANK_KEYS.has(saved.rank) ? saved.rank : 'all';
+  draftState.favoriteHeroIds = saved.favoriteHeroIds;
+}
+
+function toggleFavoriteHero(heroId) {
+  if (!HERO_BY_ID[heroId]) return;
+  if (draftState.favoriteHeroIds.includes(heroId)) {
+    draftState.favoriteHeroIds = draftState.favoriteHeroIds.filter((id) => id !== heroId);
+  } else {
+    draftState.favoriteHeroIds = [...draftState.favoriteHeroIds, heroId];
+  }
+  persistPrefs();
+  renderRankedDraftView();
 }
 
 function addBan(heroId) {
@@ -129,6 +199,179 @@ function removeEnemyPick(heroId) {
   renderRankedDraftView();
 }
 
+function populateTierSelect() {
+  if (!dom?.tierSelect) return;
+  dom.tierSelect.innerHTML = OFFICIAL_RANK_TIERS.map(
+    (tier) => `<option value="${escapeHtml(tier.key)}">${escapeHtml(tier.label)}</option>`
+  ).join('');
+  dom.tierSelect.value = draftState.rank;
+}
+
+function renderMetaBar() {
+  const isConsole = draftState.platform === 'console';
+  if (dom.platformPcBtn) {
+    dom.platformPcBtn.classList.toggle('segmented-btn--active', !isConsole);
+    dom.platformPcBtn.setAttribute('aria-pressed', String(!isConsole));
+  }
+  if (dom.platformConsoleBtn) {
+    dom.platformConsoleBtn.classList.toggle('segmented-btn--active', isConsole);
+    dom.platformConsoleBtn.setAttribute('aria-pressed', String(isConsole));
+  }
+  if (dom.tierSelect) {
+    if (dom.tierSelect.options.length === 0) populateTierSelect();
+    dom.tierSelect.value = draftState.rank;
+  }
+  if (dom.metaSourceLink) {
+    dom.metaSourceLink.href = OFFICIAL_META_INFO.sourceUrl;
+    dom.metaSourceLink.textContent = `Official NetEase Hero Hot List • ${OFFICIAL_META_INFO.dataPeriod} ↗`;
+  }
+}
+
+function renderFavoritesBar() {
+  const profiles = callbacks.getProfiles() || [];
+  if (dom.importProfileSelect) {
+    const prevValue = dom.importProfileSelect.value;
+    dom.importProfileSelect.innerHTML = [
+      '<option value="">Import from Profile...</option>',
+      ...profiles.map(
+        (p) =>
+          `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${(p.favorites || []).length}★)</option>`
+      )
+    ].join('');
+    if (prevValue && profiles.some((p) => p.id === prevValue)) {
+      dom.importProfileSelect.value = prevValue;
+    }
+  }
+
+  if (dom.toggleFavPickerBtn) {
+    dom.toggleFavPickerBtn.setAttribute('aria-expanded', String(draftState.favPickerOpen));
+    dom.toggleFavPickerBtn.classList.toggle('btn--gold-outline', draftState.favPickerOpen);
+    dom.toggleFavPickerBtn.classList.toggle('btn--secondary', !draftState.favPickerOpen);
+    dom.toggleFavPickerBtn.textContent = draftState.favPickerOpen
+      ? `Done Picking (${draftState.favoriteHeroIds.length})`
+      : `Pick Favorites (${draftState.favoriteHeroIds.length})`;
+  }
+
+  if (dom.clearFavsBtn) {
+    dom.clearFavsBtn.disabled = draftState.favoriteHeroIds.length === 0;
+  }
+
+  if (dom.favChips) {
+    if (draftState.favoriteHeroIds.length === 0) {
+      dom.favChips.innerHTML =
+        '<span class="empty-muted">No comfort picks selected yet — click <strong>Pick Favorites</strong> or import a Squad Roller profile to shield your mains and personalize counter-bans.</span>';
+    } else {
+      dom.favChips.innerHTML = draftState.favoriteHeroIds
+        .map((hid) => {
+          const hero = HERO_BY_ID[hid];
+          if (!hero) return '';
+          const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
+          const stat = getOfficialHeroStat(hero.id, { platform: draftState.platform, rank: draftState.rank });
+          return `
+            <div class="fav-pool-chip" style="--hero-border:${meta.border}; --hero-color:${meta.color}">
+              <button type="button" class="fav-pool-chip__inspect" data-inspect-fav="${escapeHtml(hero.id)}" title="Inspect ${escapeHtml(hero.name)}">
+                ${renderHeroPortraitHtml(hero, meta, 'fav-pool-chip__avatar')}
+                <span class="fav-pool-chip__name">${escapeHtml(hero.name)}</span>
+                ${stat ? formatTierBadgeHtml(stat.tier, 'tier-badge--xs') : ''}
+              </button>
+              <button
+                type="button"
+                class="fav-pool-chip__remove"
+                data-remove-fav="${escapeHtml(hero.id)}"
+                aria-label="Remove ${escapeHtml(hero.name)} from Best Picks"
+                title="Remove ${escapeHtml(hero.name)}"
+              >×</button>
+            </div>
+          `;
+        })
+        .join('');
+
+      dom.favChips.querySelectorAll('[data-inspect-fav]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          draftState.inspectedHeroId = btn.dataset.inspectFav;
+          renderRankedDraftView();
+        });
+      });
+
+      dom.favChips.querySelectorAll('[data-remove-fav]').forEach((btn) => {
+        btn.addEventListener('click', () => toggleFavoriteHero(btn.dataset.removeFav));
+      });
+    }
+  }
+
+  if (dom.favPicker) {
+    dom.favPicker.classList.toggle('hidden', !draftState.favPickerOpen);
+    if (draftState.favPickerOpen) {
+      renderFavPickerContents();
+    }
+  }
+}
+
+function renderFavPickerContents() {
+  if (dom.favRoleFilterRow) {
+    const roles = [
+      { key: 'ALL', label: `All (${HEROES.length})` },
+      ...ROLES.map((r) => ({ key: r, label: r })),
+      { key: 'Multi-Role', label: 'Flex' }
+    ];
+    dom.favRoleFilterRow.innerHTML = roles
+      .map(
+        (r) => `
+        <button
+          type="button"
+          class="filter-pill ${draftState.favRoleFilter === r.key ? 'filter-pill--active' : ''}"
+          data-fav-role="${escapeHtml(r.key)}"
+        >
+          ${escapeHtml(r.label)}
+        </button>
+      `
+      )
+      .join('');
+
+    dom.favRoleFilterRow.querySelectorAll('[data-fav-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draftState.favRoleFilter = btn.dataset.favRole;
+        renderFavPickerContents();
+      });
+    });
+  }
+
+  if (!dom.favPickerGrid) return;
+  const q = draftState.favSearch.trim().toLowerCase();
+  const favSet = new Set(draftState.favoriteHeroIds);
+  const visible = HEROES.filter((hero) => {
+    if (!matchesRoleFilter(hero, draftState.favRoleFilter)) return false;
+    if (q && !hero.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (visible.length === 0) {
+    dom.favPickerGrid.innerHTML = '<div class="empty-muted">No heroes match your search or role filter.</div>';
+    return;
+  }
+
+  dom.favPickerGrid.innerHTML = '';
+  for (const hero of visible) {
+    const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
+    const isFav = favSet.has(hero.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `fav-picker-tile ${isFav ? 'fav-picker-tile--active' : ''}`;
+    btn.style.setProperty('--hero-color', meta.color);
+    btn.style.setProperty('--hero-border', meta.border);
+    btn.style.setProperty('--hero-bg', meta.bg);
+    btn.setAttribute('aria-pressed', String(isFav));
+
+    btn.innerHTML = `
+      ${renderHeroPortraitHtml(hero, meta, 'fav-picker-tile__avatar')}
+      <span class="fav-picker-tile__name">${escapeHtml(hero.name)}</span>
+      <span class="fav-picker-tile__star">${isFav ? '★' : '☆'}</span>
+    `;
+    btn.addEventListener('click', () => toggleFavoriteHero(hero.id));
+    dom.favPickerGrid.appendChild(btn);
+  }
+}
+
 function renderBoardSummary() {
   if (!dom.boardSummary) return;
   const roleCounts = getTeamRoleCounts(draftState.allyIds);
@@ -142,6 +385,7 @@ function renderBoardSummary() {
   const activeTUs = NORMALIZED_TEAM_UPS.filter((tu) => isTeamUpActiveForSet(tu, allySet));
 
   dom.boardSummary.innerHTML = `
+    <span class="summary-pill summary-pill--meta">${escapeHtml(getPlatformLabel())} · ${escapeHtml(getRankLabel())}</span>
     <span class="summary-pill">Your Draft: <strong>${draftState.allyIds.length}/6</strong></span>
     <span class="summary-pill summary-pill--vanguard">Vanguard: <strong>${roleCounts.Vanguard}</strong></span>
     <span class="summary-pill summary-pill--duelist">Duelist: <strong>${roleCounts.Duelist}</strong></span>
@@ -164,7 +408,7 @@ function renderBansBoard() {
       const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
       return `
         <div class="draft-slot draft-slot--ban" data-inspect-hero="${escapeHtml(hero.id)}">
-          <span class="draft-slot__badge" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(hero.initials)}</span>
+          ${renderHeroPortraitHtml(hero, meta, 'draft-slot__badge')}
           <span class="draft-slot__name">${escapeHtml(hero.name)}</span>
           <button type="button" class="draft-slot__remove" data-remove-ban="${escapeHtml(hero.id)}" title="Remove ban">×</button>
         </div>
@@ -266,6 +510,298 @@ function renderActiveTeamUpsBar() {
     .join('');
 }
 
+function getSmartBanReasonClass(reason) {
+  if (reason.startsWith('Counters ')) return 'reason-chip--counter';
+  if (reason.includes('Team-Up') || reason.includes('Enemy Draft')) return 'reason-chip--teamup';
+  if (reason.includes('Ban Rate')) return 'reason-chip--ban';
+  if (reason.includes('Tier') || reason.includes('High WR')) return 'reason-chip--meta';
+  if (reason === 'Protected Pick') return 'reason-chip--protected';
+  return '';
+}
+
+function renderSmartBansPanel() {
+  if (!dom.smartBansList) return;
+
+  const smartBans = computeSmartBans({
+    favoriteHeroIds: draftState.favoriteHeroIds,
+    allyIds: draftState.allyIds,
+    enemyIds: draftState.enemyIds,
+    bannedIds: draftState.bannedIds,
+    platform: draftState.platform,
+    rank: draftState.rank
+  });
+
+  const protectedItems = smartBans.filter((item) => item.isProtected);
+  const nonProtected = smartBans.filter((item) => !item.isProtected);
+  const topCandidates =
+    nonProtected.length >= 6
+      ? nonProtected.slice(0, 6)
+      : [...nonProtected, ...protectedItems.slice(0, 6 - nonProtected.length)];
+
+  const actionableBans = nonProtected.filter((item) => !item.alreadyBanned);
+  const bansFull = draftState.bannedIds.length >= 6;
+
+  if (dom.smartBansSubtitle) {
+    const protectedCount = new Set([...draftState.favoriteHeroIds, ...draftState.allyIds]).size;
+    dom.smartBansSubtitle.textContent =
+      protectedCount > 0
+        ? `Shielding ${protectedCount} comfort/ally pick(s) • Top ${getRankLabel()} (${getPlatformLabel()}) threats`
+        : `Top ${getRankLabel()} (${getPlatformLabel()}) meta & enemy synergy ban targets`;
+  }
+
+  if (dom.applyTopBansBtn) {
+    dom.applyTopBansBtn.disabled = actionableBans.length === 0 || bansFull;
+  }
+
+  const cardsHtml = topCandidates
+    .map((item) => {
+      const meta = ROLE_META[item.hero.role] || ROLE_META['Multi-Role'];
+      const stat = item.officialStat;
+      const statsHtml = stat
+        ? `<span class="smart-ban-stat">Win ${Number(stat.winRate).toFixed(1)}%</span><span class="smart-ban-stat">Pick ${Number(stat.pickRate).toFixed(1)}%</span><span class="smart-ban-stat">Ban ${Number(stat.banRate).toFixed(1)}%</span>`
+        : '<span class="smart-ban-stat">Stats pending — added Dec 11</span>';
+      const banDisabled = item.alreadyBanned || bansFull;
+      const visibleReasons = item.reasons.filter((r) => r !== 'Protected Pick').slice(0, 3);
+
+      return `
+        <article
+          class="smart-ban-card ${item.isProtected ? 'smart-ban-card--protected' : ''} ${item.alreadyBanned ? 'smart-ban-card--banned' : ''}"
+          style="--hero-border:${meta.border}"
+        >
+          <div class="smart-ban-card__top">
+            <button type="button" class="smart-ban-card__hero" data-inspect-ban="${escapeHtml(item.heroId)}">
+              ${renderHeroPortraitHtml(item.hero, meta, 'chain-emblem')}
+              <div class="smart-ban-card__identity">
+                <div class="smart-ban-card__title">
+                  <strong>${escapeHtml(item.hero.name)}</strong>
+                  <span class="role-tag role-tag--xs" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(item.hero.role)}</span>
+                  ${stat ? formatTierBadgeHtml(stat.tier, 'tier-badge--xs') : ''}
+                  ${item.isProtected ? '<span class="protected-badge">🛡 PROTECTED</span>' : ''}
+                </div>
+                <div class="smart-ban-card__stats">${statsHtml}</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="btn ${item.alreadyBanned ? 'btn--subtle' : 'btn--danger-outline'} btn--xs smart-ban-card__btn"
+              data-smart-ban="${escapeHtml(item.heroId)}"
+              ${banDisabled ? 'disabled' : ''}
+            >
+              ${item.alreadyBanned ? '✓ Banned' : '🚫 Ban'}
+            </button>
+          </div>
+
+          ${
+            visibleReasons.length > 0
+              ? `<div class="smart-ban-card__reasons">
+                  ${visibleReasons
+                    .map((r) => `<span class="reason-chip ${getSmartBanReasonClass(r)}">${escapeHtml(r)}</span>`)
+                    .join('')}
+                </div>`
+              : ''
+          }
+        </article>
+      `;
+    })
+    .join('');
+
+  const protectedStripHtml =
+    protectedItems.length > 0
+      ? `
+        <div class="smart-bans-protected-bar">
+          <span class="protected-badge">🛡 PROTECTED</span>
+          <span class="smart-bans-protected-names">
+            ${protectedItems
+              .slice(0, 8)
+              .map((p) => escapeHtml(p.hero.name))
+              .join(', ')}${protectedItems.length > 8 ? ` +${protectedItems.length - 8} more` : ''}
+          </span>
+        </div>
+      `
+      : '';
+
+  dom.smartBansList.innerHTML = `<div class="smart-bans-grid">${cardsHtml}</div>${protectedStripHtml}`;
+
+  dom.smartBansList.querySelectorAll('[data-inspect-ban]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      draftState.inspectedHeroId = btn.dataset.inspectBan;
+      renderRankedDraftView();
+    });
+  });
+
+  dom.smartBansList.querySelectorAll('[data-smart-ban]').forEach((btn) => {
+    btn.addEventListener('click', () => addBan(btn.dataset.smartBan));
+  });
+}
+
+function renderMatchupRadar() {
+  const analysis = analyzeDraftBoard({
+    allyIds: draftState.allyIds,
+    enemyIds: draftState.enemyIds,
+    bannedIds: draftState.bannedIds,
+    favoriteHeroIds: draftState.favoriteHeroIds,
+    platform: draftState.platform,
+    rank: draftState.rank
+  });
+
+  if (!dom.matchupRadar) return analysis;
+
+  const {
+    roleCounts,
+    compIdentity,
+    enemyIdentity,
+    matchingOfficialLineup,
+    topOfficialLineups,
+    biggestThreats,
+    matchupVerdict
+  } = analysis;
+
+  const topMetaLineup = topOfficialLineups[0] || null;
+  const lineupMatchHtml = matchingOfficialLineup
+    ? `
+      <div class="radar-metric-value">
+        <strong>${escapeHtml(matchingOfficialLineup.comp)} Comp</strong>
+        <span class="radar-tag ${matchingOfficialLineup.isExact ? 'radar-tag--good' : ''}">
+          ${matchingOfficialLineup.isExact ? 'Exact Match' : 'On Pace'}
+        </span>
+      </div>
+      <div class="radar-metric-sub">
+        ${Number(matchingOfficialLineup.winRate).toFixed(1)}% Win Rate · ${Number(matchingOfficialLineup.pickRate).toFixed(1)}% Pick Rate
+      </div>
+    `
+    : draftState.allyIds.length > 0
+      ? `
+        <div class="radar-metric-value">
+          <strong>${roleCounts.Vanguard}-${roleCounts.Duelist}-${roleCounts.Strategist} Split</strong>
+          <span class="radar-tag radar-tag--warn">Off-Meta</span>
+        </div>
+        <div class="radar-metric-sub">
+          ${
+            topMetaLineup
+              ? `Top ${escapeHtml(getRankLabel())} Lineup: ${escapeHtml(topMetaLineup.comp)} (${Number(topMetaLineup.winRate).toFixed(1)}% WR)`
+              : 'Custom role split'
+          }
+        </div>
+      `
+      : `
+        <div class="radar-metric-value">
+          <strong>${topMetaLineup ? `${escapeHtml(topMetaLineup.comp)} Meta Benchmark` : 'Open Lineup'}</strong>
+        </div>
+        <div class="radar-metric-sub">
+          ${
+            topMetaLineup
+              ? `${Number(topMetaLineup.winRate).toFixed(1)}% Win Rate · ${Number(topMetaLineup.pickRate).toFixed(1)}% Pick Rate`
+              : 'Draft allies to match official lineups'
+          }
+        </div>
+      `;
+
+  const threatsHtml =
+    biggestThreats.length > 0
+      ? biggestThreats
+          .map((threat) => {
+            const eMeta = ROLE_META[threat.enemyHero.role] || ROLE_META['Multi-Role'];
+            const counterButtons =
+              threat.counterPickSuggestions.length > 0
+                ? threat.counterPickSuggestions
+                    .map((ch) => {
+                      const cMeta = ROLE_META[ch.role] || ROLE_META['Multi-Role'];
+                      return `
+                        <button
+                          type="button"
+                          class="counter-pick-chip"
+                          data-counter-ally="${escapeHtml(ch.id)}"
+                          style="--hero-border:${cMeta.border}; --hero-color:${cMeta.color}"
+                          ${draftState.allyIds.length >= 6 ? 'disabled' : ''}
+                          title="Draft ${escapeHtml(ch.name)} to counter ${escapeHtml(threat.enemyHero.name)}"
+                        >
+                          + Draft ${escapeHtml(ch.name)}
+                        </button>
+                      `;
+                    })
+                    .join('')
+                : '<span class="empty-muted">No unbanned counter available</span>';
+
+            return `
+              <div class="radar-threat-row">
+                <div class="radar-threat-row__enemy">
+                  ${renderHeroPortraitHtml(threat.enemyHero, eMeta, 'chain-emblem')}
+                  <div>
+                    <div class="radar-threat-row__name">
+                      <strong>${escapeHtml(threat.enemyHero.name)}</strong>
+                      <span class="radar-threat-targets">Counters ${escapeHtml(threat.threatens.join(', '))}</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="radar-threat-row__counters">${counterButtons}</div>
+              </div>
+            `;
+          })
+          .join('')
+      : `<div class="empty-muted">${
+          draftState.enemyIds.length > 0
+            ? 'No direct enemy counter threats detected against your allies or Favorite Pool.'
+            : 'Add Enemy Picks or set your Favorite Pool to reveal counter threats and 1-click counter-picks.'
+        }</div>`;
+
+  const verdictStatus = matchupVerdict.status || 'neutral';
+  const verdictPills = [
+    ...matchupVerdict.allyAdvantages.map((a) => `<span class="radar-signal radar-signal--good">✓ ${escapeHtml(a)}</span>`),
+    ...matchupVerdict.warnings.map((w) => `<span class="radar-signal radar-signal--warn">⚠ ${escapeHtml(w)}</span>`)
+  ].join('');
+
+  dom.matchupRadar.innerHTML = `
+    <div class="panel-header">
+      <div>
+        <h2 class="panel-title">📡 Draft Matchup &amp; Comp Radar</h2>
+        <p class="panel-subtitle">Comp identity vs ${escapeHtml(getRankLabel())} official lineups &amp; counter threats</p>
+      </div>
+      <span class="verdict-badge verdict-badge--${escapeHtml(verdictStatus)}">${escapeHtml(matchupVerdict.headline)}</span>
+    </div>
+
+    <div class="radar-verdict-box radar-verdict-box--${escapeHtml(verdictStatus)}">
+      <div class="radar-verdict-box__summary">${escapeHtml(matchupVerdict.summary)}</div>
+      ${verdictPills ? `<div class="radar-verdict-signals">${verdictPills}</div>` : ''}
+    </div>
+
+    <div class="radar-metrics-grid">
+      <div class="radar-metric-card">
+        <span class="radar-metric-label">Your Team Comp Identity</span>
+        <div class="radar-metric-value">
+          <strong>${escapeHtml(compIdentity.label)}</strong>
+          <span class="radar-tag">${roleCounts.Vanguard}V · ${roleCounts.Duelist}D · ${roleCounts.Strategist}S${roleCounts.Flex ? ` · ${roleCounts.Flex}F` : ''}</span>
+        </div>
+        <div class="radar-metric-sub">
+          ${
+            draftState.enemyIds.length > 0
+              ? `Enemy Identity: ${escapeHtml(enemyIdentity.label)}`
+              : 'Enemy Identity: Waiting on Enemy Picks'
+          }
+        </div>
+      </div>
+
+      <div class="radar-metric-card">
+        <span class="radar-metric-label">Official Lineup Match (${escapeHtml(getPlatformLabel())})</span>
+        ${lineupMatchHtml}
+      </div>
+    </div>
+
+    <div class="radar-threats-block">
+      <div class="radar-threats-head">
+        <span class="control-label">Biggest Enemy Threats &amp; 1-Click Counter Picks</span>
+      </div>
+      <div class="radar-threats-list">${threatsHtml}</div>
+    </div>
+  `;
+
+  dom.matchupRadar.querySelectorAll('[data-counter-ally]').forEach((btn) => {
+    btn.addEventListener('click', () => addAllyPick(btn.dataset.counterAlly));
+  });
+
+  return analysis;
+}
+
 function renderControlsAndPicker() {
   if (dom.modeRow) {
     const modes = [
@@ -329,15 +865,10 @@ function renderControlsAndPicker() {
   const bannedSet = new Set(draftState.bannedIds);
   const allySet = new Set(draftState.allyIds);
   const enemySet = new Set(draftState.enemyIds);
+  const favSet = new Set(draftState.favoriteHeroIds);
 
   const visible = HEROES.filter((hero) => {
-    if (draftState.roleFilter !== 'ALL') {
-      if (draftState.roleFilter === 'Multi-Role') {
-        if (hero.role !== 'Multi-Role') return false;
-      } else if (!hero.roles.includes(draftState.roleFilter)) {
-        return false;
-      }
-    }
+    if (!matchesRoleFilter(hero, draftState.roleFilter)) return false;
     if (q && !hero.name.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -353,6 +884,7 @@ function renderControlsAndPicker() {
     const isBanned = bannedSet.has(hero.id);
     const isAlly = allySet.has(hero.id);
     const isEnemy = enemySet.has(hero.id);
+    const isFav = favSet.has(hero.id);
     const isInspected = draftState.inspectedHeroId === hero.id;
     const tuCount = (TEAM_UPS_BY_HERO.get(hero.id) || []).length;
 
@@ -363,7 +895,8 @@ function renderControlsAndPicker() {
       isInspected ? 'ranked-hero-tile--inspected' : '',
       isBanned ? 'ranked-hero-tile--banned' : '',
       isAlly ? 'ranked-hero-tile--ally' : '',
-      isEnemy ? 'ranked-hero-tile--enemy' : ''
+      isEnemy ? 'ranked-hero-tile--enemy' : '',
+      isFav ? 'ranked-hero-tile--fav' : ''
     ]
       .filter(Boolean)
       .join(' ');
@@ -377,7 +910,9 @@ function renderControlsAndPicker() {
         ? '<span class="tile-tag tile-tag--ally">ALLY</span>'
         : isEnemy
           ? '<span class="tile-tag tile-tag--enemy">FOE</span>'
-          : `<span class="tile-tag">${tuCount} TU</span>`;
+          : isFav
+            ? '<span class="tile-tag tile-tag--fav">★ POOL</span>'
+            : `<span class="tile-tag">${tuCount} TU</span>`;
 
     btn.innerHTML = `
       <div class="ranked-hero-tile__top">
@@ -411,12 +946,16 @@ function renderInspector() {
   if (!dom.inspectorPanel) return;
   const hero = HERO_BY_ID[draftState.inspectedHeroId] || HEROES[0];
   if (!hero) {
-    dom.inspectorPanel.innerHTML = '<div class="empty-muted">Click any hero to inspect Team-Ups and chain synergies.</div>';
+    dom.inspectorPanel.innerHTML = '<div class="empty-muted">Click any hero to inspect Team-Ups and official rank stats.</div>';
     return;
   }
 
   const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
   const syn = getHeroSynergy(hero.id);
+  const officialStat = getOfficialHeroStat(hero.id, {
+    platform: draftState.platform,
+    rank: draftState.rank
+  });
   const heroTeamUps = TEAM_UPS_BY_HERO.get(hero.id) || [];
   const bannedSet = new Set(draftState.bannedIds);
   const allySet = new Set(draftState.allyIds);
@@ -425,8 +964,8 @@ function renderInspector() {
   const isAlly = allySet.has(hero.id);
   const isEnemy = enemySet.has(hero.id);
   const isBanned = bannedSet.has(hero.id);
+  const isFav = draftState.favoriteHeroIds.includes(hero.id);
 
-  // Compute immediate chain synergy partners for this hero + current allies
   const chainCandidates = HEROES.filter(
     (h) => h.id !== hero.id && !bannedSet.has(h.id) && !allySet.has(h.id) && !enemySet.has(h.id)
   )
@@ -441,6 +980,51 @@ function renderInspector() {
     .filter((entry) => entry.score > 0 || entry.activatedTeamUps.length > 0 || entry.bridgedTeamUps.length > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, 6);
+
+  const officialMetaHtml = officialStat
+    ? `
+      <div class="inspector-meta-card">
+        <div class="inspector-meta-card__head">
+          <span class="control-label">Official Competitive (${escapeHtml(getPlatformLabel())} · ${escapeHtml(getRankLabel())})</span>
+          ${formatTierBadgeHtml(officialStat.tier)}
+        </div>
+        <div class="inspector-meta-stats">
+          <div class="inspector-stat-box">
+            <span class="inspector-stat-box__label">Win Rate</span>
+            <strong class="inspector-stat-box__val ${officialStat.winRate >= 50 ? 'stat-val--good' : 'stat-val--warn'}">${Number(officialStat.winRate).toFixed(1)}%</strong>
+          </div>
+          <div class="inspector-stat-box">
+            <span class="inspector-stat-box__label">Pick Rate</span>
+            <strong class="inspector-stat-box__val">${Number(officialStat.pickRate).toFixed(1)}%</strong>
+          </div>
+          <div class="inspector-stat-box">
+            <span class="inspector-stat-box__label">Ban Rate</span>
+            <strong class="inspector-stat-box__val ${officialStat.banRate >= 10 ? 'stat-val--danger' : ''}">${Number(officialStat.banRate).toFixed(1)}%</strong>
+          </div>
+        </div>
+        ${
+          officialStat.roleBreakdown
+            ? `<div class="inspector-role-breakdown">
+                ${Object.entries(officialStat.roleBreakdown)
+                  .map(
+                    ([rName, rStat]) =>
+                      `<span>${escapeHtml(rName)}: ${Number(rStat.winRate).toFixed(1)}% WR · ${Number(rStat.pickRate).toFixed(1)}% PR</span>`
+                  )
+                  .join('')}
+              </div>`
+            : ''
+        }
+      </div>
+    `
+    : `
+      <div class="inspector-meta-card inspector-meta-card--pending">
+        <div class="inspector-meta-card__head">
+          <span class="control-label">Official Competitive (${escapeHtml(getPlatformLabel())} · ${escapeHtml(getRankLabel())})</span>
+          ${formatTierBadgeHtml(null)}
+        </div>
+        <p class="empty-muted">Stats pending — added Dec 11 (after official ${escapeHtml(OFFICIAL_META_INFO.dataPeriod)} snapshot).</p>
+      </div>
+    `;
 
   const teamUpsHtml =
     heroTeamUps.length > 0
@@ -549,8 +1133,13 @@ function renderInspector() {
         <button type="button" class="btn btn--sm ${isBanned ? 'btn--danger' : 'btn--subtle'}" data-toggle-ban="${escapeHtml(hero.id)}">
           ${isBanned ? 'Unban' : 'Ban'}
         </button>
+        <button type="button" class="btn btn--sm ${isFav ? 'btn--gold-outline' : 'btn--subtle'}" data-toggle-fav="${escapeHtml(hero.id)}" aria-pressed="${isFav}">
+          ${isFav ? '★ In My Best Picks' : '☆ Add to Best Picks'}
+        </button>
       </div>
     </div>
+
+    ${officialMetaHtml}
 
     ${syn.summary ? `<p class="inspector-summary">${escapeHtml(syn.summary)}</p>` : ''}
 
@@ -560,7 +1149,7 @@ function renderInspector() {
     </div>
 
     <div class="inspector-section">
-      <h4 class="inspector-section__title">Chain Synergy & Best Follow-Up Picks</h4>
+      <h4 class="inspector-section__title">Chain Synergy &amp; Best Follow-Up Picks</h4>
       <div class="chain-partners-list">${chainHtml}</div>
     </div>
 
@@ -614,6 +1203,9 @@ function renderInspector() {
     if (isBanned) removeBan(hero.id);
     else addBan(hero.id);
   });
+  dom.inspectorPanel.querySelector('[data-toggle-fav]')?.addEventListener('click', () => {
+    toggleFavoriteHero(hero.id);
+  });
   dom.inspectorPanel.querySelectorAll('[data-inspect-partner]').forEach((btn) => {
     btn.addEventListener('click', () => {
       draftState.inspectedHeroId = btn.dataset.inspectPartner;
@@ -629,9 +1221,6 @@ function renderInspector() {
 
 function renderRecommendations() {
   if (!dom.recommendationsList) return;
-  const bannedSet = new Set(draftState.bannedIds);
-  const allySet = new Set(draftState.allyIds);
-  const enemySet = new Set(draftState.enemyIds);
 
   if (draftState.allyIds.length >= 6) {
     dom.recommendationsList.innerHTML =
@@ -639,18 +1228,14 @@ function renderRecommendations() {
     return;
   }
 
-  const candidates = HEROES.filter(
-    (h) => !bannedSet.has(h.id) && !allySet.has(h.id) && !enemySet.has(h.id)
-  )
-    .map((candidate) =>
-      evaluateCandidate(candidate, {
-        allyIds: draftState.allyIds,
-        enemyIds: draftState.enemyIds,
-        bannedSet
-      })
-    )
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 10);
+  const candidates = computeRankAwareRecommendations({
+    allyIds: draftState.allyIds,
+    enemyIds: draftState.enemyIds,
+    bannedIds: draftState.bannedIds,
+    favoriteHeroIds: draftState.favoriteHeroIds,
+    platform: draftState.platform,
+    rank: draftState.rank
+  }).slice(0, 10);
 
   if (candidates.length === 0) {
     dom.recommendationsList.innerHTML = '<div class="empty-muted">No eligible heroes remaining.</div>';
@@ -660,10 +1245,22 @@ function renderRecommendations() {
   dom.recommendationsList.innerHTML = candidates
     .map((item, idx) => {
       const meta = ROLE_META[item.hero.role] || ROLE_META['Multi-Role'];
+      const stat = item.officialStat;
+      const tierCls = stat ? TIER_CLASS_MAP[stat.tier] || 'b' : 'pending';
+      const metaBadge = stat
+        ? `<span class="rec-meta-badge tier-badge--${tierCls}">${escapeHtml(stat.tier)} · ${Number(stat.winRate).toFixed(1)}% WR</span>`
+        : '<span class="rec-meta-badge tier-badge--pending">Pending</span>';
+      const favBadge = item.isFavoritePick
+        ? '<span class="fav-pool-badge">★ Your Pool</span>'
+        : '';
+      const displayReasons = item.reasons.filter(
+        (r) => r.kind !== 'meta' && r.text !== '★ Your Pool'
+      );
+
       return `
         <button
           type="button"
-          class="rec-card ${item.isChainPick ? 'rec-card--chain' : ''}"
+          class="rec-card ${item.isChainPick ? 'rec-card--chain' : ''} ${item.isFavoritePick ? 'rec-card--fav' : ''}"
           data-pick-rec="${escapeHtml(item.hero.id)}"
           style="--hero-color:${meta.color}; --hero-border:${meta.border}; --hero-bg:${meta.bg}"
           title="Click to draft ${escapeHtml(item.hero.name)} onto Your Team"
@@ -675,13 +1272,15 @@ function renderRecommendations() {
                 ${renderHeroPortraitHtml(item.hero, meta, 'chain-emblem')}
                 <strong>${escapeHtml(item.hero.name)}</strong>
                 <span class="role-tag role-tag--xs" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(item.hero.role)}</span>
+                ${metaBadge}
+                ${favBadge}
               </div>
               <span class="rec-score-pill">Score ${item.score}</span>
             </div>
             <div class="rec-card__reasons">
               ${
-                item.reasons.length > 0
-                  ? item.reasons
+                displayReasons.length > 0
+                  ? displayReasons
                       .map((r) => `<span class="reason-chip reason-chip--${r.kind}">${escapeHtml(r.text)}</span>`)
                       .join('')
                   : '<span class="reason-chip">Solid flexible pick</span>'
@@ -701,364 +1300,360 @@ function renderRecommendations() {
   });
 }
 
-function persistLiveInputs() {
-  saveLocalAccounts({
-    selfQuery: dom?.liveSelfInput?.value || '',
-    allyQueriesRaw: dom?.liveAlliesInput?.value || '',
-    enemyQueriesRaw: dom?.liveEnemiesInput?.value || ''
-  });
-}
+function renderMetaExplorer(matchingLineupComp = null) {
+  const isComps = draftState.metaTab === 'comps';
 
-function hydrateLiveInputs() {
-  const saved = loadLocalAccounts();
-  if (dom?.liveSelfInput) dom.liveSelfInput.value = saved.selfQuery;
-  if (dom?.liveAlliesInput) dom.liveAlliesInput.value = saved.allyQueriesRaw;
-  if (dom?.liveEnemiesInput) dom.liveEnemiesInput.value = saved.enemyQueriesRaw;
-}
-
-function normalizeScoutResult(res) {
-  if (Array.isArray(res)) {
-    return { reports: res, globalErrorCode: null, globalMessage: '' };
+  if (dom.metaTabHeroesBtn) {
+    dom.metaTabHeroesBtn.classList.toggle('subtab-btn--active', !isComps);
+    dom.metaTabHeroesBtn.setAttribute('aria-selected', String(!isComps));
   }
-  return {
-    reports: Array.isArray(res?.reports) ? res.reports : [],
-    globalErrorCode: res?.globalErrorCode || null,
-    globalMessage: res?.globalMessage || ''
-  };
-}
-
-async function runAllyScout(useDemo = false) {
-  const selfQ = dom?.liveSelfInput?.value?.trim() || '';
-  const allyList = parsePlayerQueries(dom?.liveAlliesInput?.value || '');
-  const queries = [...new Set([selfQ, ...allyList].filter(Boolean))].slice(0, 6);
-  if (!useDemo) persistLiveInputs();
-
-  draftState.live.loading = true;
-  draftState.live.statusKind = 'info';
-  draftState.live.statusMessage = useDemo ? 'Loading demo squad...' : 'Scouting linked squad mains...';
-  renderLivePanel();
-
-  const raw = await scoutPlayers(queries, { useDemo, side: 'ally' });
-  const { reports, globalMessage } = normalizeScoutResult(raw);
-
-  draftState.live.loading = false;
-  draftState.live.allyReports = reports;
-  if (globalMessage && reports.some((r) => !r.ok)) {
-    draftState.live.statusKind = 'warn';
-    draftState.live.statusMessage = globalMessage;
-  } else {
-    draftState.live.statusKind = 'success';
-    draftState.live.statusMessage = useDemo
-      ? 'Protected demo squad mains loaded.'
-      : `Protected mains loaded for ${reports.filter((r) => r.ok).length} linked squad member(s).`;
+  if (dom.metaTabCompsBtn) {
+    dom.metaTabCompsBtn.classList.toggle('subtab-btn--active', isComps);
+    dom.metaTabCompsBtn.setAttribute('aria-selected', String(isComps));
   }
-  renderLivePanel();
-}
-
-async function runEnemyScout(useDemo = false) {
-  const queries = parsePlayerQueries(dom?.liveEnemiesInput?.value || '');
-  if (!useDemo) persistLiveInputs();
-
-  draftState.live.loading = true;
-  draftState.live.isDemo = useDemo;
-  draftState.live.statusKind = 'info';
-  draftState.live.statusMessage = useDemo
-    ? 'Loading sample enemy lobby...'
-    : `Scouting ${queries.length} opponent(s) via /api/scout...`;
-  renderLivePanel();
-
-  const rawEnemy = await scoutPlayers(queries, { useDemo, side: 'enemy' });
-  const { reports: enemyReports, globalMessage } = normalizeScoutResult(rawEnemy);
-
-  // If in demo mode and no allies were scouted yet, load demo allies automatically so Ally Protection showcases cleanly
-  if (useDemo && draftState.live.allyReports.length === 0) {
-    const allySelf = dom?.liveSelfInput?.value?.trim();
-    const allyList = parsePlayerQueries(dom?.liveAlliesInput?.value || '');
-    const rawAlly = await scoutPlayers([allySelf, ...allyList].filter(Boolean), { useDemo: true, side: 'ally' });
-    draftState.live.allyReports = normalizeScoutResult(rawAlly).reports;
+  if (dom.metaExplorerSubtitle) {
+    dom.metaExplorerSubtitle.textContent = `${getPlatformLabel()} · ${getRankLabel()} · ${OFFICIAL_META_INFO.gameVersion} (${OFFICIAL_META_INFO.dataPeriod})`;
   }
 
-  draftState.live.loading = false;
-  draftState.live.enemyReports = enemyReports;
+  if (!dom.metaControls || !dom.metaContent) return;
 
-  const okCount = enemyReports.filter((r) => r.ok).length;
-  if (globalMessage && okCount === 0) {
-    draftState.live.statusKind = 'warn';
-    draftState.live.statusMessage = globalMessage;
-  } else if (okCount === 0) {
-    draftState.live.statusKind = 'warn';
-    draftState.live.statusMessage = 'No public enemy profiles returned. Check spelling/UID or try Demo Lobby.';
-  } else {
-    draftState.live.statusKind = useDemo ? 'info' : 'success';
-    draftState.live.statusMessage = useDemo
-      ? `DEMO LOBBY — Showing ${okCount} sample enemy profiles, seasonal mains & match histories.`
-      : `Scouted ${okCount}/${enemyReports.length} opponent(s) successfully.`;
-  }
-  renderLivePanel();
-}
+  if (!isComps) {
+    const roleOptions = [
+      { key: 'ALL', label: 'ALL' },
+      { key: 'Vanguard', label: 'Vanguard' },
+      { key: 'Duelist', label: 'Duelist' },
+      { key: 'Strategist', label: 'Strategist' }
+    ];
+    dom.metaControls.innerHTML = `
+      <div class="filter-row">
+        ${roleOptions
+          .map(
+            (r) => `
+          <button
+            type="button"
+            class="filter-pill ${draftState.metaRoleFilter === r.key ? 'filter-pill--active' : ''}"
+            data-meta-role="${escapeHtml(r.key)}"
+          >
+            ${escapeHtml(r.label)}
+          </button>
+        `
+          )
+          .join('')}
+      </div>
+      <div class="control-group">
+        <label for="ranked-meta-sort-select" class="control-label">Sort By</label>
+        <select id="ranked-meta-sort-select" class="select-input select-input--sm">
+          <option value="winRate">Win Rate</option>
+          <option value="banRate">Ban Rate</option>
+          <option value="pickRate">Pick Rate</option>
+        </select>
+      </div>
+    `;
 
-function renderLiveModeHeader() {
-  const isLive = draftState.mode === 'live';
-  dom.modeOfflineBtn?.classList.toggle('btn--active-mode', !isLive);
-  dom.modeLiveBtn?.classList.toggle('btn--active-mode', isLive);
-  dom.livePanel?.classList.toggle('hidden', !isLive);
-  if (dom.modeDesc) {
-    dom.modeDesc.textContent = isLive
-      ? 'Live Rank Drafter — local UID linking, enemy seasonal mains, recent matches & Target Bans.'
-      : 'Offline Strategy Mode — pure Team-Ups, comp archetypes, and manual Picks & Bans.';
-  }
-}
-
-function renderLivePanel() {
-  renderLiveModeHeader();
-  if (draftState.mode !== 'live' || !dom.livePanel) return;
-
-  // Ally summary
-  if (dom.liveAllySummary) {
-    const okAllies = draftState.live.allyReports.filter((r) => r.ok && r.player);
-    if (okAllies.length === 0) {
-      dom.liveAllySummary.innerHTML =
-        '<span class="empty-muted">Enter your username/UID and click <strong>Save Locally</strong> or <strong>Scout Squad</strong> to shield your team\'s mains.</span>';
-    } else {
-      dom.liveAllySummary.innerHTML = okAllies
-        .map((rep) => {
-          const mains = (rep.player.topHeroes || [])
-            .slice(0, 2)
-            .map((h) => (h.hero ? `${h.hero.name} (${h.winRate}%)` : h.heroName))
-            .join(', ');
-          return `<div class="ally-protect-pill"><strong>🛡 ${escapeHtml(rep.player.name)}</strong>: ${escapeHtml(mains || 'No ranked hero data')}</div>`;
-        })
-        .join('');
-    }
-  }
-
-  // Scout status
-  if (dom.liveScoutStatus) {
-    if (!draftState.live.statusMessage) {
-      dom.liveScoutStatus.innerHTML =
-        '<span class="empty-muted">Paste enemy names/UIDs or click <strong>⚡ Try Demo Lobby</strong> to preview Target Bans.</span>';
-    } else {
-      dom.liveScoutStatus.innerHTML = `<div class="live-status-pill live-status-pill--${escapeHtml(draftState.live.statusKind)}">${escapeHtml(draftState.live.statusMessage)}</div>`;
-    }
-  }
-
-  // Target bans
-  const targetBans = computeTargetBans({
-    enemyReports: draftState.live.enemyReports,
-    allyReports: draftState.live.allyReports,
-    bannedIds: draftState.bannedIds
-  });
-
-  if (dom.liveApplyTopBansBtn) {
-    const actionable = targetBans.filter((t) => !t.alreadyBanned && !t.isAllyMain);
-    dom.liveApplyTopBansBtn.disabled = actionable.length === 0;
-  }
-
-  if (dom.liveTargetBans) {
-    if (targetBans.length === 0) {
-      dom.liveTargetBans.innerHTML =
-        '<div class="empty-muted">Scout an enemy lobby (or try Demo Lobby) to rank high-priority Target Bans.</div>';
-    } else {
-      dom.liveTargetBans.innerHTML = targetBans
-        .slice(0, 6)
-        .map((item) => {
-          const meta = ROLE_META[item.hero.role] || ROLE_META['Multi-Role'];
-          const enemyText = item.threatenedBy
-            .map((t) => `${t.playerName} (${t.matches}g · ${t.winRate}%)`)
-            .join(', ');
-          return `
-            <div class="target-ban-card ${item.isOneTrickThreat ? 'target-ban-card--onetrick' : ''} ${item.isAllyMain ? 'target-ban-card--protected' : ''}" style="--hero-border:${meta.border}">
-              <div class="target-ban-card__left">
-                ${renderHeroPortraitHtml(item.hero, meta, 'chain-emblem')}
-                <div>
-                  <div class="target-ban-card__title">
-                    <strong>${escapeHtml(item.hero.name)}</strong>
-                    <span class="role-tag role-tag--xs" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(item.hero.role)}</span>
-                    ${item.isOneTrickThreat ? '<span class="ban-alert-pill ban-alert-pill--danger">ONE-TRICK ALERT</span>' : ''}
-                    ${item.isAllyMain ? '<span class="ban-alert-pill ban-alert-pill--ally">🛡 ALLY MAIN (PROTECT)</span>' : ''}
-                    ${item.alreadyBanned ? '<span class="ban-alert-pill ban-alert-pill--done">BANNED</span>' : ''}
-                  </div>
-                  <div class="target-ban-card__meta">${escapeHtml(enemyText)}</div>
-                  ${
-                    item.reasons.length > 0
-                      ? `<div class="target-ban-card__reasons">${item.reasons.map((r) => `<span class="reason-chip">${escapeHtml(r)}</span>`).join('')}</div>`
-                      : ''
-                  }
-                </div>
-              </div>
-              <button
-                type="button"
-                class="btn ${item.alreadyBanned ? 'btn--subtle' : 'btn--danger-outline'} btn--xs"
-                data-live-ban="${escapeHtml(item.heroId)}"
-                ${item.alreadyBanned ? 'disabled' : ''}
-              >
-                ${item.alreadyBanned ? '✓ Banned' : '🚫 Ban'}
-              </button>
-            </div>
-          `;
-        })
-        .join('');
-
-      dom.liveTargetBans.querySelectorAll('[data-live-ban]').forEach((btn) => {
-        btn.addEventListener('click', () => addBan(btn.dataset.liveBan));
+    const sortSelect = dom.metaControls.querySelector('#ranked-meta-sort-select');
+    if (sortSelect) {
+      sortSelect.value = draftState.metaSortBy;
+      sortSelect.addEventListener('change', (e) => {
+        draftState.metaSortBy = e.target.value;
+        renderMetaExplorer(matchingLineupComp);
       });
     }
-  }
 
-  // Per-enemy scout cards
-  if (dom.liveEnemyReports) {
-    if (draftState.live.enemyReports.length === 0) {
-      dom.liveEnemyReports.innerHTML =
-        '<div class="empty-muted">No scouted opponents yet.</div>';
-    } else {
-      dom.liveEnemyReports.innerHTML = draftState.live.enemyReports
-        .map((rep) => {
-          if (!rep.ok || !rep.player) {
-            return `
-              <article class="enemy-scout-card enemy-scout-card--error">
-                <div class="enemy-scout-card__head">
-                  <strong>${escapeHtml(rep.query || 'Player')}</strong>
-                  <span class="store-cat-pill">${escapeHtml(rep.code || 'ERROR')}</span>
-                </div>
-                <p class="empty-muted">${escapeHtml(rep.message || 'Could not load profile.')}</p>
-              </article>
-            `;
-          }
+    dom.metaControls.querySelectorAll('[data-meta-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draftState.metaRoleFilter = btn.dataset.metaRole;
+        renderMetaExplorer(matchingLineupComp);
+      });
+    });
 
-          const p = rep.player;
-          const totalMatches = (p.topHeroes || []).reduce((acc, h) => acc + (h.matches || 0), 0);
-          const topHtml = (p.topHeroes || [])
-            .slice(0, 4)
-            .map((h) => {
-              const heroObj = h.hero;
-              const meta = heroObj ? ROLE_META[heroObj.role] || ROLE_META['Multi-Role'] : ROLE_META.Duelist;
-              const share = totalMatches > 0 ? h.matches / totalMatches : 0;
-              const isOT = (share >= 0.42 && h.matches >= 10) || (h.winRate >= 58 && h.matches >= 25);
-              const hid = h.heroId;
-              const isBanned = hid && draftState.bannedIds.includes(hid);
-              const isEnemy = hid && draftState.enemyIds.includes(hid);
+    const rankings = getOfficialRankings({
+      platform: draftState.platform,
+      rank: draftState.rank,
+      role: draftState.metaRoleFilter,
+      sortBy: draftState.metaSortBy
+    });
 
-              return `
-                <div class="scout-hero-row">
-                  <div class="scout-hero-row__info">
-                    ${heroObj ? renderHeroPortraitHtml(heroObj, meta, 'chain-emblem') : ''}
-                    <div>
-                      <div class="scout-hero-row__name">
-                        <strong>${escapeHtml(h.heroName)}</strong>
-                        ${isOT ? '<span class="ban-alert-pill ban-alert-pill--danger">Main</span>' : ''}
-                      </div>
-                      <span class="scout-hero-row__stats">${h.matches}g • ${h.winRate}% WR${h.mvps ? ` • ${h.mvps} MVP` : ''}</span>
-                    </div>
-                  </div>
-                  ${
-                    hid
-                      ? `<div class="scout-hero-row__actions">
-                          <button type="button" class="btn btn--subtle btn--xs" data-live-ban="${escapeHtml(hid)}" ${isBanned ? 'disabled' : ''}>${isBanned ? 'Banned' : '🚫'}</button>
-                          <button type="button" class="btn btn--subtle btn--xs" data-live-enemy="${escapeHtml(hid)}" ${isEnemy ? 'disabled' : ''}>${isEnemy ? 'Enemy' : '+ Foe'}</button>
-                        </div>`
-                      : ''
-                  }
+    const missingEntries = (OFFICIAL_META_INFO.missingHeroes || [])
+      .map((hid) => HERO_BY_ID[hid])
+      .filter((hero) => hero && matchesRoleFilter(hero, draftState.metaRoleFilter))
+      .map((hero) => ({
+        heroId: hero.id,
+        hero,
+        name: hero.name,
+        role: hero.role,
+        pending: true
+      }));
+
+    const rows = [...rankings, ...missingEntries];
+    const favSet = new Set(draftState.favoriteHeroIds);
+    const allySet = new Set(draftState.allyIds);
+    const enemySet = new Set(draftState.enemyIds);
+    const bannedSet = new Set(draftState.bannedIds);
+
+    dom.metaContent.innerHTML = `
+      <div class="meta-heroes-list">
+        ${rows
+          .map((row, idx) => {
+            const hero = row.hero || HERO_BY_ID[row.heroId];
+            if (!hero) return '';
+            const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
+            const isFav = favSet.has(hero.id);
+            const isAlly = allySet.has(hero.id);
+            const isEnemy = enemySet.has(hero.id);
+            const isBanned = bannedSet.has(hero.id);
+
+            const statsHtml = row.pending
+              ? '<div class="meta-hero-row__pending">Stats pending — added Dec 11</div>'
+              : `
+                <div class="meta-hero-row__stats">
+                  <span class="meta-stat-pill meta-stat-pill--win">Win <strong>${Number(row.winRate).toFixed(1)}%</strong></span>
+                  <span class="meta-stat-pill">Pick <strong>${Number(row.pickRate).toFixed(1)}%</strong></span>
+                  <span class="meta-stat-pill ${row.banRate >= 10 ? 'meta-stat-pill--ban' : ''}">Ban <strong>${Number(row.banRate).toFixed(1)}%</strong></span>
                 </div>
               `;
-            })
-            .join('');
 
-          const recentHtml = (p.recentMatches || [])
-            .slice(0, 5)
-            .map(
-              (m) => `
-              <span class="recent-match-chip recent-match-chip--${String(m.result || 'L').toLowerCase()}">
-                <strong>${escapeHtml(m.result)}</strong> ${escapeHtml(m.heroName)}${m.kda ? ` (${escapeHtml(m.kda)})` : ''}
-              </span>
-            `
-            )
-            .join('');
+            return `
+              <div class="meta-hero-row ${row.pending ? 'meta-hero-row--pending' : ''}" style="--hero-border:${meta.border}">
+                <div class="meta-hero-row__left">
+                  <span class="meta-hero-row__rank">${row.pending ? '—' : `#${idx + 1}`}</span>
+                  <button type="button" class="meta-hero-row__inspect" data-meta-inspect="${escapeHtml(hero.id)}">
+                    ${renderHeroPortraitHtml(hero, meta, 'chain-emblem')}
+                    <div class="meta-hero-row__name-wrap">
+                      <span class="meta-hero-row__name">${escapeHtml(hero.name)}</span>
+                      <div class="meta-hero-row__badges">
+                        <span class="role-tag role-tag--xs" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(hero.role)}</span>
+                        ${row.pending ? formatTierBadgeHtml(null, 'tier-badge--xs') : formatTierBadgeHtml(row.tier, 'tier-badge--xs')}
+                      </div>
+                    </div>
+                  </button>
+                </div>
 
-          return `
-            <article class="enemy-scout-card">
-              <div class="enemy-scout-card__head">
-                <div>
-                  <h3 class="enemy-scout-card__name">${escapeHtml(p.name)}</h3>
-                  <span class="enemy-scout-card__rank">${escapeHtml(p.rank || 'Ranked')}${rep.isDemo ? ' • Demo' : ''}</span>
+                ${statsHtml}
+
+                <div class="meta-hero-row__actions">
+                  <button
+                    type="button"
+                    class="btn btn--xs ${isFav ? 'btn--gold-outline' : 'btn--subtle'}"
+                    data-meta-fav="${escapeHtml(hero.id)}"
+                    aria-pressed="${isFav}"
+                  >
+                    ${isFav ? '★ Fav' : '☆ Fav'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--xs ${isAlly ? 'btn--secondary' : 'btn--subtle'}"
+                    data-meta-ally="${escapeHtml(hero.id)}"
+                    ${isAlly || draftState.allyIds.length >= 6 ? 'disabled' : ''}
+                  >
+                    ${isAlly ? '✓ Ally' : '+ Ally'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--xs ${isEnemy ? 'btn--danger-outline' : 'btn--subtle'}"
+                    data-meta-enemy="${escapeHtml(hero.id)}"
+                    ${isEnemy || draftState.enemyIds.length >= 6 ? 'disabled' : ''}
+                  >
+                    ${isEnemy ? '✓ Foe' : '+ Foe'}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--xs ${isBanned ? 'btn--danger' : 'btn--subtle'}"
+                    data-meta-ban="${escapeHtml(hero.id)}"
+                    ${isBanned || draftState.bannedIds.length >= 6 ? 'disabled' : ''}
+                  >
+                    ${isBanned ? '✓ Ban' : '🚫 Ban'}
+                  </button>
                 </div>
               </div>
-              <div class="scout-section-label">Season Most Played</div>
-              <div class="scout-heroes-list">${topHtml || '<span class="empty-muted">No seasonal hero stats</span>'}</div>
-              <div class="scout-section-label">Recent Matches</div>
-              <div class="recent-matches-row">${recentHtml || '<span class="empty-muted">No recent match history</span>'}</div>
-            </article>
-          `;
-        })
-        .join('');
+            `;
+          })
+          .join('')}
+      </div>
+    `;
 
-      dom.liveEnemyReports.querySelectorAll('[data-live-ban]').forEach((btn) => {
-        btn.addEventListener('click', () => addBan(btn.dataset.liveBan));
+    dom.metaContent.querySelectorAll('[data-meta-inspect]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        draftState.inspectedHeroId = btn.dataset.metaInspect;
+        renderRankedDraftView();
       });
-      dom.liveEnemyReports.querySelectorAll('[data-live-enemy]').forEach((btn) => {
-        btn.addEventListener('click', () => addEnemyPick(btn.dataset.liveEnemy));
-      });
+    });
+    dom.metaContent.querySelectorAll('[data-meta-fav]').forEach((btn) => {
+      btn.addEventListener('click', () => toggleFavoriteHero(btn.dataset.metaFav));
+    });
+    dom.metaContent.querySelectorAll('[data-meta-ally]').forEach((btn) => {
+      btn.addEventListener('click', () => addAllyPick(btn.dataset.metaAlly));
+    });
+    dom.metaContent.querySelectorAll('[data-meta-enemy]').forEach((btn) => {
+      btn.addEventListener('click', () => addEnemyPick(btn.dataset.metaEnemy));
+    });
+    dom.metaContent.querySelectorAll('[data-meta-ban]').forEach((btn) => {
+      btn.addEventListener('click', () => addBan(btn.dataset.metaBan));
+    });
+  } else {
+    const lineups = getOfficialLineups({
+      platform: draftState.platform,
+      rank: draftState.rank
+    });
+
+    dom.metaControls.innerHTML = `
+      <span class="empty-muted">
+        Official role compositions (Vanguard-Duelist-Strategist) for <strong>${escapeHtml(getPlatformLabel())} · ${escapeHtml(getRankLabel())}</strong>
+      </span>
+    `;
+
+    if (lineups.length === 0) {
+      dom.metaContent.innerHTML = '<div class="empty-muted">No official lineup data for this selection.</div>';
+      return;
     }
+
+    const maxPick = Math.max(...lineups.map((l) => Number(l.pickRate) || 0), 1);
+    dom.metaContent.innerHTML = `
+      <div class="meta-comps-grid">
+        ${lineups
+          .map((lineup, idx) => {
+            const winRate = Number(lineup.winRate) || 0;
+            const pickRate = Number(lineup.pickRate) || 0;
+            const winBarWidth = Math.max(4, Math.min(100, winRate));
+            const pickBarWidth = Math.max(3, Math.min(100, (pickRate / maxPick) * 100));
+            const isMatched = matchingLineupComp === lineup.comp;
+
+            return `
+              <article class="meta-comp-card ${isMatched ? 'meta-comp-card--matched' : ''}">
+                <div class="meta-comp-card__head">
+                  <div class="meta-comp-card__title">
+                    <span class="meta-comp-card__rank">#${idx + 1}</span>
+                    <strong class="meta-comp-card__split">${escapeHtml(lineup.comp)}</strong>
+                    ${isMatched ? '<span class="radar-tag radar-tag--good">Matches Draft</span>' : ''}
+                  </div>
+                  <div class="meta-comp-card__roles">
+                    <span class="comp-role-dot comp-role-dot--v">${lineup.vanguard}V</span>
+                    <span class="comp-role-dot comp-role-dot--d">${lineup.duelist}D</span>
+                    <span class="comp-role-dot comp-role-dot--s">${lineup.strategist}S</span>
+                  </div>
+                </div>
+
+                <div class="meta-comp-bars">
+                  <div class="meta-bar-row">
+                    <div class="meta-bar-row__label">
+                      <span>Win Rate</span>
+                      <strong class="${winRate >= 50 ? 'stat-val--good' : 'stat-val--warn'}">${winRate.toFixed(1)}%</strong>
+                    </div>
+                    <div class="meta-bar-track">
+                      <div class="meta-bar-fill ${winRate >= 50 ? 'meta-bar-fill--win-high' : 'meta-bar-fill--win-low'}" style="width:${winBarWidth}%"></div>
+                    </div>
+                  </div>
+
+                  <div class="meta-bar-row">
+                    <div class="meta-bar-row__label">
+                      <span>Pick Rate</span>
+                      <strong>${pickRate.toFixed(1)}%</strong>
+                    </div>
+                    <div class="meta-bar-track">
+                      <div class="meta-bar-fill meta-bar-fill--pick" style="width:${pickBarWidth}%"></div>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
   }
 }
 
-export function initRankedDraftView() {
+export function initRankedDraftView(options = {}) {
+  callbacks = {
+    ...callbacks,
+    ...options
+  };
   dom = getDomRefs();
-  hydrateLiveInputs();
 
-  dom.modeOfflineBtn?.addEventListener('click', () => {
-    draftState.mode = 'offline';
+  const loaded = loadDraftPrefs();
+  draftState.platform = loaded.platform === 'console' ? 'console' : 'pc';
+  draftState.rank = VALID_RANK_KEYS.has(loaded.rank) ? loaded.rank : 'all';
+  draftState.favoriteHeroIds = loaded.favoriteHeroIds || [];
+
+  populateTierSelect();
+
+  dom.platformPcBtn?.addEventListener('click', () => {
+    draftState.platform = 'pc';
+    persistPrefs();
     renderRankedDraftView();
   });
 
-  dom.modeLiveBtn?.addEventListener('click', () => {
-    draftState.mode = 'live';
+  dom.platformConsoleBtn?.addEventListener('click', () => {
+    draftState.platform = 'console';
+    persistPrefs();
     renderRankedDraftView();
   });
 
-  dom.liveSaveLocalBtn?.addEventListener('click', () => {
-    persistLiveInputs();
-    draftState.live.statusKind = 'success';
-    draftState.live.statusMessage = 'Saved account & squad links strictly to this browser (localStorage).';
-    renderLivePanel();
+  dom.tierSelect?.addEventListener('change', (e) => {
+    draftState.rank = VALID_RANK_KEYS.has(e.target.value) ? e.target.value : 'all';
+    persistPrefs();
+    renderRankedDraftView();
   });
 
-  dom.liveScoutAllyBtn?.addEventListener('click', () => runAllyScout(false));
-  dom.liveScoutEnemyBtn?.addEventListener('click', () => runEnemyScout(false));
-  dom.liveDemoLobbyBtn?.addEventListener('click', () => runEnemyScout(true));
-
-  dom.liveWipeLocalBtn?.addEventListener('click', () => {
-    clearLocalAccounts();
-    if (dom.liveSelfInput) dom.liveSelfInput.value = '';
-    if (dom.liveAlliesInput) dom.liveAlliesInput.value = '';
-    if (dom.liveEnemiesInput) dom.liveEnemiesInput.value = '';
-    draftState.live.allyReports = [];
-    draftState.live.enemyReports = [];
-    draftState.live.isDemo = false;
-    draftState.live.statusKind = 'info';
-    draftState.live.statusMessage = 'Cleared all locally saved account links from this browser.';
-    renderLivePanel();
+  dom.toggleFavPickerBtn?.addEventListener('click', () => {
+    draftState.favPickerOpen = !draftState.favPickerOpen;
+    renderFavoritesBar();
   });
 
-  dom.liveClearScoutBtn?.addEventListener('click', () => {
-    draftState.live.enemyReports = [];
-    draftState.live.isDemo = false;
-    draftState.live.statusMessage = '';
-    renderLivePanel();
+  dom.favSearchInput?.addEventListener('input', (e) => {
+    draftState.favSearch = e.target.value;
+    renderFavPickerContents();
   });
 
-  dom.liveApplyTopBansBtn?.addEventListener('click', () => {
-    const bans = computeTargetBans({
-      enemyReports: draftState.live.enemyReports,
-      allyReports: draftState.live.allyReports,
-      bannedIds: draftState.bannedIds
-    }).filter((b) => !b.alreadyBanned && !b.isAllyMain);
+  dom.importProfileSelect?.addEventListener('change', (e) => {
+    const profileId = e.target.value;
+    if (!profileId) return;
+    const profiles = callbacks.getProfiles() || [];
+    const profile = profiles.find((p) => p.id === profileId);
+    if (!profile) return;
 
-    for (const target of bans.slice(0, 2)) {
-      if (draftState.bannedIds.length < 6 && !draftState.bannedIds.includes(target.heroId)) {
-        draftState.bannedIds.push(target.heroId);
+    const validFavs = [];
+    const seen = new Set();
+    for (const hid of profile.favorites || []) {
+      if (HERO_BY_ID[hid] && !seen.has(hid)) {
+        seen.add(hid);
+        validFavs.push(hid);
       }
     }
+    draftState.favoriteHeroIds = validFavs;
+    persistPrefs();
     renderRankedDraftView();
+    callbacks.onToast?.(`Imported ${validFavs.length} favorite pick(s) from "${profile.name}"`, 'success');
+  });
+
+  dom.clearFavsBtn?.addEventListener('click', () => {
+    draftState.favoriteHeroIds = [];
+    if (dom.importProfileSelect) dom.importProfileSelect.value = '';
+    persistPrefs();
+    renderRankedDraftView();
+  });
+
+  dom.applyTopBansBtn?.addEventListener('click', () => {
+    const bans = computeSmartBans({
+      favoriteHeroIds: draftState.favoriteHeroIds,
+      allyIds: draftState.allyIds,
+      enemyIds: draftState.enemyIds,
+      bannedIds: draftState.bannedIds,
+      platform: draftState.platform,
+      rank: draftState.rank
+    }).filter((item) => !item.isProtected && !item.alreadyBanned);
+
+    let applied = 0;
+    for (const candidate of bans.slice(0, 2)) {
+      if (draftState.bannedIds.length < 6 && !draftState.bannedIds.includes(candidate.heroId)) {
+        draftState.enemyIds = draftState.enemyIds.filter((id) => id !== candidate.heroId);
+        draftState.bannedIds.push(candidate.heroId);
+        applied += 1;
+      }
+    }
+    if (applied > 0) {
+      renderRankedDraftView();
+      callbacks.onToast?.(`Applied top ${applied} Smart Counter-Ban${applied > 1 ? 's' : ''}`, 'info');
+    }
   });
 
   dom.clearBansBtn?.addEventListener('click', () => {
@@ -1081,18 +1676,32 @@ export function initRankedDraftView() {
     renderControlsAndPicker();
   });
 
+  dom.metaTabHeroesBtn?.addEventListener('click', () => {
+    draftState.metaTab = 'heroes';
+    renderRankedDraftView();
+  });
+
+  dom.metaTabCompsBtn?.addEventListener('click', () => {
+    draftState.metaTab = 'comps';
+    renderRankedDraftView();
+  });
+
   renderRankedDraftView();
 }
 
 export function renderRankedDraftView() {
   if (!dom) dom = getDomRefs();
-  renderLivePanel();
+  renderMetaBar();
+  renderFavoritesBar();
   renderBoardSummary();
   renderBansBoard();
   renderTeamSlots(dom.allySlots, draftState.allyIds, 'ally');
   renderTeamSlots(dom.enemySlots, draftState.enemyIds, 'enemy');
   renderActiveTeamUpsBar();
+  renderSmartBansPanel();
+  const analysis = renderMatchupRadar();
   renderControlsAndPicker();
   renderInspector();
   renderRecommendations();
+  renderMetaExplorer(analysis?.matchingOfficialLineup?.comp || null);
 }

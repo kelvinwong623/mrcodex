@@ -416,118 +416,76 @@
 
       <!-- ==================== TAB 5: RANK DRAFTER & SYNERGY ==================== -->
       <section id="ranked-view" class="tab-view hidden" aria-label="Rank Drafter and Synergy">
-        <div class="panel ranked-mode-bar">
-          <div class="ranked-mode-bar__left">
-            <div class="mode-switcher" role="group" aria-label="Rank Drafter mode">
-              <button type="button" id="ranked-mode-offline-btn" class="btn btn--secondary btn--active-mode">
-                🧭 Offline Rank Drafter
+        <div id="ranked-meta-bar" class="panel ranked-meta-bar">
+          <div class="ranked-meta-bar__controls">
+            <div class="segmented-group" role="group" aria-label="Platform">
+              <button type="button" id="ranked-platform-pc-btn" class="segmented-btn segmented-btn--active" data-platform="pc" aria-pressed="true">
+                💻 PC
               </button>
-              <button type="button" id="ranked-mode-live-btn" class="btn btn--secondary">
-                📡 Live Rank Drafter
+              <button type="button" id="ranked-platform-console-btn" class="segmented-btn" data-platform="console" aria-pressed="false">
+                🎮 Console
               </button>
             </div>
-            <p id="ranked-mode-desc" class="ranked-mode-desc">
-              Offline Strategy Mode — pure Team-Ups, comp archetypes, and manual Picks &amp; Bans.
-            </p>
+
+            <div class="control-group">
+              <label for="ranked-tier-select" class="control-label">Rank Tier</label>
+              <select id="ranked-tier-select" class="select-input"></select>
+            </div>
           </div>
-          <span class="pool-pill">100% Browser-Safe • Zero Overlay</span>
+
+          <a
+            id="ranked-meta-source-link"
+            class="pool-pill ranked-source-pill"
+            href="https://www.marvelrivals.com/heroes_data/"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Official NetEase Hero Hot List
+          </a>
         </div>
 
-        <div id="ranked-live-panel" class="ranked-live-panel hidden" aria-label="Live Lobby Scout and Target Bans">
-          <div class="live-privacy-callout">
-            <span>🔒</span>
-            <span>
-              <strong>Browser-Local Only</strong> — Linked usernames and UIDs stay strictly in your browser
-              <code>localStorage</code> and are never saved on a server. Public profile stats only (private in-game profiles cannot be queried).
-            </span>
-          </div>
-
-          <div class="live-scout-grid">
-            <article class="panel live-card">
-              <div class="panel-header">
-                <div>
-                  <h2 class="panel-title">🛡 Linked Local Account &amp; Squad</h2>
-                  <p class="panel-subtitle">Protect your squad's mains from Target Ban suggestions</p>
-                </div>
-              </div>
-              <div class="live-form-stack">
-                <div class="field-block">
-                  <label for="live-self-input" class="control-label">Your Marvel Rivals Username or UID</label>
-                  <input
-                    type="text"
-                    id="live-self-input"
-                    class="text-input"
-                    placeholder="e.g. Kelvin623 or 104829103"
-                  />
-                </div>
-                <div class="field-block">
-                  <label for="live-allies-input" class="control-label">Teammates (optional, comma or newline separated)</label>
-                  <textarea
-                    id="live-allies-input"
-                    class="text-input live-textarea"
-                    rows="2"
-                    placeholder="Friend1, Friend2..."
-                  ></textarea>
-                </div>
-                <div class="live-btn-row">
-                  <button type="button" id="live-save-local-btn" class="btn btn--secondary btn--sm">💾 Save Locally</button>
-                  <button type="button" id="live-scout-ally-btn" class="btn btn--subtle btn--sm">🛡 Scout Squad</button>
-                  <button type="button" id="live-wipe-local-btn" class="btn btn--danger-outline btn--sm">🗑 Forget Local Data</button>
-                </div>
-              </div>
-              <div id="live-ally-summary" class="live-ally-summary"></div>
-            </article>
-
-            <article class="panel live-card">
-              <div class="panel-header">
-                <div>
-                  <h2 class="panel-title">🔍 Enemy Lobby Scout</h2>
-                  <p class="panel-subtitle">Query seasonal mains &amp; recent matches for instant Target Bans</p>
-                </div>
-              </div>
-              <div class="live-form-stack">
-                <div class="field-block">
-                  <label for="live-enemies-input" class="control-label">Enemy Usernames or UIDs (up to 6)</label>
-                  <textarea
-                    id="live-enemies-input"
-                    class="text-input live-textarea"
-                    rows="3"
-                    placeholder="Paste enemy names or UIDs (one per line or comma separated)..."
-                  ></textarea>
-                </div>
-                <div class="live-btn-row">
-                  <button type="button" id="live-scout-enemy-btn" class="btn btn--roll btn--sm">🔍 Scout Enemies</button>
-                  <button type="button" id="live-demo-lobby-btn" class="btn btn--secondary btn--sm">⚡ Try Demo Lobby</button>
-                  <button type="button" id="live-clear-scout-btn" class="btn btn--subtle btn--sm">Clear</button>
-                </div>
-              </div>
-              <div id="live-scout-status" class="live-scout-status"></div>
-            </article>
-          </div>
-
-          <div class="panel live-target-bans-panel">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">🎯 Recommended Target Bans</h2>
-                <p class="panel-subtitle">Ranked by one-trick threats, seasonal win rate &amp; recent matches (ally mains protected)</p>
-              </div>
-              <button type="button" id="live-apply-top-bans-btn" class="btn btn--secondary btn--sm" disabled>
-                🚫 Apply Top 2 Bans
+        <section id="ranked-favorites-panel" class="panel ranked-favorites-panel" aria-label="My Best Picks and Favorite Pool">
+          <div class="panel-header ranked-favorites-head">
+            <div>
+              <h2 class="panel-title">⭐ My Best Picks (Favorite Pool)</h2>
+              <p class="panel-subtitle">Protected from Smart Bans &amp; prioritized in Next Pick recommendations</p>
+            </div>
+            <div class="ranked-favorites-actions">
+              <button
+                type="button"
+                id="ranked-toggle-fav-picker-btn"
+                class="btn btn--secondary btn--sm"
+                aria-expanded="false"
+                aria-controls="ranked-fav-picker"
+              >
+                Pick Favorites
               </button>
+              <select
+                id="ranked-import-profile-select"
+                class="select-input select-input--sm"
+                aria-label="Import favorites from Squad Roller profile"
+              >
+                <option value="">Import from Profile...</option>
+              </select>
+              <button type="button" id="ranked-clear-favs-btn" class="btn btn--subtle btn--sm">Clear</button>
             </div>
-            <div id="live-target-bans" class="live-target-bans"></div>
           </div>
 
-          <div class="panel live-enemy-reports-panel">
-            <div class="panel-header">
-              <div>
-                <h2 class="panel-title">📊 Scouted Enemy Profiles &amp; Recent History</h2>
-                <p class="panel-subtitle">Click Ban or + Enemy directly from any opponent's seasonal pool</p>
-              </div>
+          <div id="ranked-fav-chips" class="ranked-fav-chips"></div>
+
+          <div id="ranked-fav-picker" class="ranked-fav-picker hidden" aria-label="Quick Favorite Hero Picker">
+            <div class="ranked-fav-picker__toolbar">
+              <input
+                type="search"
+                id="ranked-fav-search-input"
+                class="text-input text-input--search"
+                placeholder="Search comfort picks..."
+              />
+              <div id="ranked-fav-role-filter-row" class="filter-row"></div>
             </div>
-            <div id="live-enemy-reports" class="live-enemy-reports"></div>
+            <div id="ranked-fav-picker-grid" class="ranked-fav-picker-grid"></div>
           </div>
-        </div>
+        </section>
 
         <div id="ranked-board-summary" class="role-summary-bar panel"></div>
 
@@ -558,7 +516,7 @@
             <div class="panel-header">
               <div>
                 <h2 class="panel-title">⚔ Enemy Picks</h2>
-                <p class="panel-subtitle">Optional counter-pick awareness</p>
+                <p class="panel-subtitle">Counter-pick &amp; ban threat detection</p>
               </div>
               <button type="button" id="ranked-clear-enemy-btn" class="btn btn--subtle btn--xs">Clear</button>
             </div>
@@ -569,6 +527,25 @@
         <div class="panel ranked-active-tu-panel">
           <span class="control-label">Active Team-Ups on Your Team</span>
           <div id="ranked-active-teamups" class="ranked-active-teamups"></div>
+        </div>
+
+        <div class="ranked-intel-grid">
+          <section id="ranked-smart-bans-panel" class="panel ranked-smart-bans-panel" aria-label="Smart Counter-Ban Advisor">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">🎯 Smart Counter-Ban Advisor</h2>
+                <p id="ranked-smart-bans-subtitle" class="panel-subtitle">
+                  Counter threats to your pool + official rank meta threats
+                </p>
+              </div>
+              <button type="button" id="ranked-apply-top-bans-btn" class="btn btn--secondary btn--sm">
+                🚫 Apply Top 2 Bans
+              </button>
+            </div>
+            <div id="ranked-smart-bans-list" class="ranked-smart-bans-list"></div>
+          </section>
+
+          <section id="ranked-matchup-radar" class="panel ranked-matchup-radar" aria-label="Draft Matchup and Comp Radar"></section>
         </div>
 
         <div class="ranked-main-layout">
@@ -600,7 +577,7 @@
               <div class="panel-header">
                 <div>
                   <h2 class="panel-title">✨ Recommended Next Picks</h2>
-                  <p class="panel-subtitle">Live-scored by Team-Ups, Multi-Team-Up chains, Comp, Role &amp; Counters — click to draft</p>
+                  <p class="panel-subtitle">Scored by Official Rank Meta, Favorite Pool, Team-Ups, Chains &amp; Counters — click to draft</p>
                 </div>
               </div>
               <div id="ranked-recommendations-list" class="ranked-recommendations-list"></div>
@@ -609,6 +586,42 @@
 
           <aside id="ranked-inspector-panel" class="panel ranked-inspector-panel" aria-live="polite"></aside>
         </div>
+
+        <section id="ranked-meta-explorer" class="panel ranked-meta-explorer" aria-label="Official Rank Meta Explorer">
+          <div class="panel-header ranked-meta-explorer__head">
+            <div>
+              <h2 class="panel-title">📊 Official Rank Meta Explorer</h2>
+              <p id="ranked-meta-explorer-subtitle" class="panel-subtitle">
+                Official NetEase competitive hero rankings and team compositions
+              </p>
+            </div>
+            <div class="ranked-meta-tabs" role="tablist" aria-label="Official Meta Views">
+              <button
+                type="button"
+                id="meta-tab-heroes-btn"
+                class="subtab-btn subtab-btn--active"
+                role="tab"
+                aria-selected="true"
+                data-meta-tab="heroes"
+              >
+                🏆 Best Heroes at Rank
+              </button>
+              <button
+                type="button"
+                id="meta-tab-comps-btn"
+                class="subtab-btn"
+                role="tab"
+                aria-selected="false"
+                data-meta-tab="comps"
+              >
+                📐 Best Official Comps
+              </button>
+            </div>
+          </div>
+
+          <div id="ranked-meta-controls" class="ranked-meta-controls"></div>
+          <div id="ranked-meta-content" class="ranked-meta-content"></div>
+        </section>
       </section>
 
       <!-- ==================== TAB 6: TEAM BUILDER ==================== -->

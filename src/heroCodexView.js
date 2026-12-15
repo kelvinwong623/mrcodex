@@ -6,6 +6,7 @@ import {
   MARVEL_RIVALS_HEROES_URL,
   RIVALSVISION_HEROES_URL
 } from '../data/heroMedia.js';
+import { getOfficialHeroStat } from '../data/officialMetaStats.js';
 import { renderHeroPortraitHtml } from './avatar.js';
 
 function slugify(value) {
@@ -412,11 +413,17 @@ function renderCodexDetailPanel() {
     details.abilities.length > 0 &&
     details.abilities.every((_, idx) => codexState.expandedAbilities.has(idx));
 
+  const officialStat = getOfficialHeroStat(hero.id, { platform: 'pc', rank: 'all' });
+  const officialVital = officialStat
+    ? `Win ${Number(officialStat.winRate).toFixed(1)}% · Pick ${Number(officialStat.pickRate).toFixed(1)}% · Ban ${Number(officialStat.banRate).toFixed(1)}% · Tier ${officialStat.tier}`
+    : 'Pending (Post-Dec 8)';
+
   const vitalsParts = [
     `HP ${details.baseHp || '—'}`,
     `Speed ${details.moveSpeed || '—'}`,
     `${details.abilities.length} ${details.abilities.length === 1 ? 'Ability' : 'Abilities'}`,
-    `${details.teamUps.length} ${details.teamUps.length === 1 ? 'Team-Up' : 'Team-Ups'}`
+    `${details.teamUps.length} ${details.teamUps.length === 1 ? 'Team-Up' : 'Team-Ups'}`,
+    officialVital
   ];
 
   const abilitiesHtml =
