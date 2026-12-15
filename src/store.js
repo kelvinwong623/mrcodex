@@ -13,6 +13,39 @@ const PROFILE_COLORS = [
   '#2dd4bf'
 ];
 
+const VALID_PLAYSTYLES = new Set(['any', 'Brawl', 'Dive', 'Poke', 'Anti-Dive', 'Sustain']);
+const VALID_ROLE_MODES = new Set(['off', 'min', 'fixed']);
+const DEFAULT_ROLE_RULE = { mode: 'off', Vanguard: 2, Duelist: 2, Strategist: 2 };
+
+function clampRoleCount(value, fallback = 0) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(6, Math.floor(num)));
+}
+
+function sanitizeRoleRule(rawRule, legacyCompMode) {
+  if (rawRule && typeof rawRule === 'object') {
+    const mode = VALID_ROLE_MODES.has(rawRule.mode) ? rawRule.mode : 'off';
+    const fallbackCount = mode === 'off' ? 2 : 0;
+    return {
+      mode,
+      Vanguard: clampRoleCount(rawRule.Vanguard, fallbackCount),
+      Duelist: clampRoleCount(rawRule.Duelist, fallbackCount),
+      Strategist: clampRoleCount(rawRule.Strategist, fallbackCount)
+    };
+  }
+
+  // Gracefully migrate legacy compMode saved in older localStorage/share payloads
+  if (legacyCompMode === 'balanced') {
+    return { mode: 'fixed', Vanguard: 2, Duelist: 2, Strategist: 2 };
+  }
+  if (legacyCompMode === 'min-support-tank') {
+    return { mode: 'min', Vanguard: 1, Duelist: 0, Strategist: 1 };
+  }
+  return { ...DEFAULT_ROLE_RULE };
+}
+
 export function createDefaultState() {
   const defaultProfiles = [
     {
@@ -73,6 +106,8 @@ export function createDefaultState() {
     profiles: defaultProfiles,
     slots,
     compMode: 'any',
+    roleRule: { ...DEFAULT_ROLE_RULE },
+    playstyle: 'any',
     allowDuplicates: false,
     selectedProfileId: 'p1',
     history: []
@@ -109,11 +144,12 @@ export function sanitizeState(raw) {
         : hero
           ? hero.roles[0]
           : null;
+    const locked = Boolean(s && s.locked && assignedHeroId);
 
     return {
       slotIndex: idx,
       enabled: s ? Boolean(s.enabled) : true,
-      locked: s ? Boolean(s.locked) : false,
+      locked,
       profileId,
       favoritesOnly: s ? Boolean(s.favoritesOnly) : false,
       assignedHeroId,
@@ -123,6 +159,8 @@ export function sanitizeState(raw) {
 
   const validCompModes = new Set(['any', 'balanced', 'min-support-tank']);
   const compMode = validCompModes.has(raw.compMode) ? raw.compMode : 'any';
+  const roleRule = sanitizeRoleRule(raw.roleRule, compMode);
+  const playstyle = VALID_PLAYSTYLES.has(raw.playstyle) ? raw.playstyle : 'any';
   const allowDuplicates = Boolean(raw.allowDuplicates);
   const selectedProfileId = profileIds.has(raw.selectedProfileId)
     ? raw.selectedProfileId
@@ -133,6 +171,8 @@ export function sanitizeState(raw) {
     profiles,
     slots,
     compMode,
+    roleRule,
+    playstyle,
     allowDuplicates,
     selectedProfileId,
     history
@@ -183,6 +223,8 @@ export function encodeShareUrl(state) {
       locked: false
     })),
     compMode: state.compMode,
+    roleRule: sanitizeRoleRule(state.roleRule, state.compMode),
+    playstyle: VALID_PLAYSTYLES.has(state.playstyle) ? state.playstyle : 'any',
     allowDuplicates: state.allowDuplicates
   };
   const json = JSON.stringify(payload);
