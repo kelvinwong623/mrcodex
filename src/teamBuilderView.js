@@ -12,12 +12,20 @@ import {
 } from './synergyEngine.js';
 
 const SAVED_COMPS_KEY = 'mr_codex_saved_comps_v1';
+const PLAYSTYLE_TARGETS = ['any', 'Brawl', 'Dive', 'Poke', 'Anti-Dive', 'Sustain'];
 
 let builderState = {
   teamIds: [],
   pickerRoleFilter: 'ALL',
   pickerSearch: '',
   recRoleFilter: 'ALL',
+  targetPlaystyle: 'any',
+  roleTarget: {
+    mode: 'min', // 'min' | 'fixed'
+    Vanguard: 1,
+    Duelist: 1,
+    Strategist: 2
+  },
   savedComps: loadSavedComps()
 };
 
@@ -55,6 +63,8 @@ function getDomRefs() {
     saveNameInput: document.getElementById('builder-save-name'),
     saveBtn: document.getElementById('builder-save-btn'),
     savedList: document.getElementById('builder-saved-list'),
+    playstyleRow: document.getElementById('builder-playstyle-row'),
+    roleTargetControls: document.getElementById('builder-role-target-controls'),
     diagnostics: document.getElementById('builder-diagnostics'),
     synergySummary: document.getElementById('builder-synergy-summary'),
     searchInput: document.getElementById('builder-search-input'),
@@ -82,6 +92,10 @@ function toggleHeroInComp(heroId) {
 
 function getScoredPool(roleFilter = 'ALL') {
   const teamSet = new Set(builderState.teamIds);
+  const counts = getTeamRoleCounts(builderState.teamIds);
+  const rt = builderState.roleTarget;
+  const targetStyle = builderState.targetPlaystyle;
+
   return HEROES.filter((h) => {
     if (teamSet.has(h.id)) return false;
     if (roleFilter !== 'ALL') {
@@ -90,117 +104,281 @@ function getScoredPool(roleFilter = 'ALL') {
     }
     return true;
   })
-    .map((candidate) =>
-      evaluateCandidate(candidate, {
+    .map((candidate) => {
+      const base = evaluateCandidate(candidate, {
         allyIds: builderState.teamIds,
         enemyIds: [],
         bannedSet: new Set()
-      })
-    )
+      });
+
+      let score = base.score;
+      const reasons = base.reasons.filter((r) => r.kind !== 'role');
+      const matchesPlaystyle = targetStyle !== 'any' && base.archetypes.includes(targetStyle);
+
+      if (targetStyle !== 'any') {
+        if (matchesPlaystyle) {
+          score += 28;
+          reasons.unshift({
+            kind: 'archetype',
+            text: `Fits ${targetStyle} target`
+          });
+        } else {
+          score -= 14;
+        }
+      }
+
+      if (candidate.role === 'Multi-Role') {
+        const hasMissing = ROLES.some((r) => (counts[r] || 0) < (rt[r] ?? 0));
+        if (hasMissing) {
+          score += 18;
+          reasons.push({ kind: 'role', text: 'Flex fills missing role target' });
+        } else {
+          score += 6;
+          reasons.push({ kind: 'role', text: 'Flex all roles' });
+        }
+      } else {
+        const current = counts[candidate.role] || 0;
+        const target = rt[candidate.role] ?? 0;
+        const modeLabel = rt.mode === 'fixed' ? 'fixed' : 'min';
+
+        if (current < target) {
+          score += current === 0 ? 22 : 16;
+          reasons.push({
+            kind: 'role',
+            text: `Needs ${candidate.role} (${current}/${target} ${modeLabel})`
+          });
+        } else if (rt.mode === 'fixed' && current >= target) {
+          score -= 36;
+          reasons.push({
+            kind: 'counter',
+            text: `${candidate.role} target full (${current}/${target})`
+          });
+        } else {
+          const otherNeeds = ROLES.some((r) => r !== candidate.role && (counts[r] || 0) < (rt[r] ?? 0));
+          if (otherNeeds && builderState.teamIds.length < 6) {
+            score -= 8;
+          }
+        }
+      }
+
+      return {
+        ...base,
+        score: Math.round(score),
+        reasons,
+        matchesPlaystyle
+      };
+    })
     .sort((a, b) => b.score - a.score);
 }
 
 function computeCompWarnings() {
   const total = builderState.teamIds.length;
   const counts = getTeamRoleCounts(builderState.teamIds);
+  const rt = builderState.roleTarget;
+  const targetStyle = builderState.targetPlaystyle;
+  const modeLabel = rt.mode === 'fixed' ? 'Fixed' : 'Min';
+  const targetSummary = `${modeLabel} ${rt.Vanguard}-${rt.Duelist}-${rt.Strategist}`;
   const warnings = [];
 
+  if (rt.mode === 'fixed') {
+    const sum = rt.Vanguard + rt.Duelist + rt.Strategist;
+    if (sum !== 6) {
+      warnings.push({
+        level: 'info',
+        title: `Fixed Role Total is ${sum} / 6`,
+        message: 'Adjust Fixed role counts to sum to 6 for a full stack, or switch Role Target Mode to Min.',
+        filterRole: null,
+        examples: []
+      });
+    }
+  }
+
   if (total === 0) {
-    return {
-      counts,
-      warnings: [
-        {
-          level: 'info',
-          title: 'Start Brainstorming Your Comp',
-          message: 'Click any hero below to anchor your strategy—recommended Team-Ups, comp fits, and missing roles update automatically.',
-          filterRole: null,
-          examples: []
-        }
-      ]
-    };
-  }
-
-  // Support / Strategist check
-  if (counts.Strategist === 0) {
-    const topSupports = getScoredPool('Strategist').slice(0, 3);
-    warnings.push({
-      level: total >= 3 ? 'danger' : 'warn',
-      title: 'Support Needed (0 Strategists)',
-      message:
-        total >= 5
-          ? 'Your lineup has no healing sustain! Add a Strategist before locking in.'
-          : 'You are missing a Strategist for healing and defensive ultimates.',
-      filterRole: 'Strategist',
-      examples: topSupports
-    });
-  } else if (counts.Strategist === 1 && total >= 4) {
-    const topSupports = getScoredPool('Strategist').slice(0, 3);
-    warnings.push({
-      level: 'warn',
-      title: 'Only 1 Support (Strategist)',
-      message: 'Most Marvel Rivals comps perform far more reliably with 2 Strategists for sustained healing.',
-      filterRole: 'Strategist',
-      examples: topSupports
-    });
-  }
-
-  // Frontline / Vanguard check
-  if (counts.Vanguard === 0 && total >= 2) {
-    const topTanks = getScoredPool('Vanguard').slice(0, 3);
-    warnings.push({
-      level: total >= 4 ? 'danger' : 'warn',
-      title: 'Frontline Needed (0 Vanguards)',
-      message: 'No Vanguard picked yet—consider adding a frontline tank to anchor objectives and absorb pressure.',
-      filterRole: 'Vanguard',
-      examples: topTanks
-    });
-  } else if (counts.Vanguard === 1 && total >= 5) {
-    const topTanks = getScoredPool('Vanguard').slice(0, 3);
     warnings.push({
       level: 'info',
-      title: 'Solo Vanguard Lineup',
-      message: 'Solo tank works in triple-DPS or triple-support comps, or you can pair a second Vanguard for extra stability.',
-      filterRole: 'Vanguard',
-      examples: topTanks
+      title: `Ready to Build (${targetSummary}${targetStyle !== 'any' ? ` • ${targetStyle}` : ''})`,
+      message: 'Pick heroes below to see live missing-role alerts, Team-Up unlocks, and playstyle-scored recommendations.',
+      filterRole: null,
+      examples: []
     });
+    return { counts, warnings };
   }
 
-  // Duelist check
-  if (counts.Duelist === 0 && total >= 4) {
-    const topDps = getScoredPool('Duelist').slice(0, 3);
-    warnings.push({
-      level: 'warn',
-      title: 'Damage Threat Low (0 Duelists)',
-      message: 'Consider adding a Duelist to secure picks and pressure enemy backlines.',
-      filterRole: 'Duelist',
-      examples: topDps
-    });
-  } else if (counts.Duelist >= 3 && total >= 4) {
-    warnings.push({
-      level: 'warn',
-      title: `Heavy Duelist Lineup (${counts.Duelist} Duelists)`,
-      message: 'Running 3+ Duelists leaves less room for healing or frontline peels unless your squad is playing fast Dive/Pick.',
-      filterRole: counts.Strategist < 2 ? 'Strategist' : 'Vanguard',
-      examples: getScoredPool(counts.Strategist < 2 ? 'Strategist' : 'Vanguard').slice(0, 3)
-    });
+  const remainingSlots = Math.max(0, 6 - total);
+
+  for (const role of ['Strategist', 'Vanguard', 'Duelist']) {
+    const current = counts[role] || 0;
+    const target = rt[role] ?? 0;
+
+    if (rt.mode === 'fixed' && current > target) {
+      const excess = current - target;
+      warnings.push({
+        level: 'danger',
+        title: `Too Many ${role}s (${current} / Fixed ${target})`,
+        message: `Remove ${excess} ${role}${excess > 1 ? 's' : ''} or switch Role Target Mode to Min.`,
+        filterRole: null,
+        examples: []
+      });
+      continue;
+    }
+
+    if (current < target) {
+      const missing = target - current;
+      const impossible = missing > remainingSlots;
+      const level =
+        impossible || (role === 'Strategist' && current === 0 && total >= 3) || total >= 4
+          ? 'danger'
+          : 'warn';
+      warnings.push({
+        level,
+        title: `${role}s Needed (${current} / ${modeLabel} ${target})`,
+        message: impossible
+          ? `Only ${remainingSlots} slot${remainingSlots === 1 ? '' : 's'} left, but you still need ${missing} ${role}${missing > 1 ? 's' : ''}. Remove an off-target hero or adjust limits.`
+          : `Add ${missing} more ${role}${missing > 1 ? 's' : ''} to satisfy your ${modeLabel.toLowerCase()} target of ${target}.`,
+        filterRole: role,
+        examples: getScoredPool(role).slice(0, 3)
+      });
+    }
   }
 
-  if (warnings.length === 0) {
+  if (targetStyle !== 'any') {
+    const offStyle = [];
+    let matchCount = 0;
+    for (const id of builderState.teamIds) {
+      const syn = getHeroSynergy(id);
+      if (syn.archetypes.includes(targetStyle)) {
+        matchCount += 1;
+      } else {
+        const hero = HERO_BY_ID[id];
+        if (hero) offStyle.push(hero);
+      }
+    }
+    if (offStyle.length > 0) {
+      const styleExamples = getScoredPool('ALL')
+        .filter((item) => item.matchesPlaystyle)
+        .slice(0, 3);
+      warnings.push({
+        level: matchCount < Math.ceil(total / 2) ? 'warn' : 'info',
+        title: `${targetStyle} Playstyle Fit (${matchCount}/${total} on-theme)`,
+        message: `${offStyle.map((h) => h.name).join(', ')} lean outside ${targetStyle}. Consider ${targetStyle} teammates or switch target playstyle.`,
+        filterRole: null,
+        examples: styleExamples
+      });
+    }
+  }
+
+  const hasIssue = warnings.some((w) => w.level === 'danger' || w.level === 'warn');
+  if (!hasIssue) {
     const teamSet = new Set(builderState.teamIds);
     const activeTUs = NORMALIZED_TEAM_UPS.filter((tu) => isTeamUpActiveForSet(tu, teamSet));
-    warnings.push({
+    warnings.unshift({
       level: 'good',
-      title: total === 6 ? 'Balanced 6-Hero Comp Ready' : 'Comp Looking Balanced So Far',
+      title:
+        total === 6
+          ? `${targetStyle !== 'any' ? `${targetStyle} ` : ''}6-Hero Comp Target Met`
+          : `On Track for ${targetSummary}`,
       message:
         activeTUs.length > 0
-          ? `Role balance is solid (${counts.Vanguard} Vanguard / ${counts.Duelist} Duelist / ${counts.Strategist} Strategist) with ${activeTUs.length} active Team-Up${activeTUs.length === 1 ? '' : 's'}.`
-          : `Role spread looks healthy (${counts.Vanguard} Vanguard / ${counts.Duelist} Duelist / ${counts.Strategist} Strategist). Add another partner to unlock Team-Ups!`,
+          ? `Role targets satisfied (${counts.Vanguard}-${counts.Duelist}-${counts.Strategist}) with ${activeTUs.length} active Team-Up${activeTUs.length === 1 ? '' : 's'}.`
+          : `Role spread (${counts.Vanguard}-${counts.Duelist}-${counts.Strategist}) matches your ${targetSummary} target. Pair a partner to unlock Team-Ups!`,
       filterRole: null,
       examples: []
     });
   }
 
   return { counts, warnings };
+}
+
+function renderTargetsBar() {
+  if (dom?.playstyleRow) {
+    dom.playstyleRow.innerHTML = PLAYSTYLE_TARGETS.map((style) => {
+      const label = style === 'any' ? 'Any' : style;
+      const isActive = builderState.targetPlaystyle === style;
+      return `
+        <button
+          type="button"
+          class="filter-pill ${isActive ? 'filter-pill--active' : ''}"
+          data-builder-playstyle="${escapeHtml(style)}"
+        >
+          ${escapeHtml(label)}
+        </button>
+      `;
+    }).join('');
+
+    dom.playstyleRow.querySelectorAll('[data-builder-playstyle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        builderState.targetPlaystyle = btn.dataset.builderPlaystyle;
+        renderTeamBuilderView();
+      });
+    });
+  }
+
+  if (dom?.roleTargetControls) {
+    const rt = builderState.roleTarget;
+    const roleChips = ROLES.map((role) => {
+      const val = rt[role] ?? 0;
+      const slug = role.toLowerCase();
+      return `
+        <div class="role-counter role-counter--${slug}">
+          <span class="role-counter__label">${escapeHtml(role)}</span>
+          <div class="stepper">
+            <button type="button" class="stepper__btn" data-bt-step="${escapeHtml(role)}" data-delta="-1" aria-label="Decrease ${escapeHtml(role)} target">−</button>
+            <input type="number" class="stepper__input" data-bt-input="${escapeHtml(role)}" min="0" max="6" value="${val}" aria-label="${escapeHtml(role)} target count" />
+            <button type="button" class="stepper__btn" data-bt-step="${escapeHtml(role)}" data-delta="1" aria-label="Increase ${escapeHtml(role)} target">+</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    dom.roleTargetControls.innerHTML = `
+      <div class="segmented-group" role="group" aria-label="Team Builder role mode">
+        <button type="button" class="segmented-btn ${rt.mode === 'min' ? 'segmented-btn--active' : ''}" data-bt-mode="min">Min</button>
+        <button type="button" class="segmented-btn ${rt.mode === 'fixed' ? 'segmented-btn--active' : ''}" data-bt-mode="fixed">Fixed</button>
+      </div>
+      <div class="builder-role-counters">${roleChips}</div>
+      <div class="builder-role-presets">
+        <button type="button" class="btn btn--subtle btn--xs" data-bt-preset="2-2-2">2-2-2</button>
+        <button type="button" class="btn btn--subtle btn--xs" data-bt-preset="1-3-2">1-3-2</button>
+        <button type="button" class="btn btn--subtle btn--xs" data-bt-preset="1-1-2">1-1-2</button>
+      </div>
+    `;
+
+    dom.roleTargetControls.querySelectorAll('[data-bt-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        builderState.roleTarget.mode = btn.dataset.btMode;
+        renderTeamBuilderView();
+      });
+    });
+
+    dom.roleTargetControls.querySelectorAll('[data-bt-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const role = btn.dataset.btStep;
+        const delta = Number(btn.dataset.delta) || 0;
+        const next = Math.max(0, Math.min(6, (builderState.roleTarget[role] ?? 0) + delta));
+        builderState.roleTarget[role] = next;
+        renderTeamBuilderView();
+      });
+    });
+
+    dom.roleTargetControls.querySelectorAll('[data-bt-input]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const role = input.dataset.btInput;
+        const parsed = Number.parseInt(input.value, 10);
+        builderState.roleTarget[role] = Number.isNaN(parsed) ? 0 : Math.max(0, Math.min(6, parsed));
+        renderTeamBuilderView();
+      });
+    });
+
+    dom.roleTargetControls.querySelectorAll('[data-bt-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [v, d, s] = btn.dataset.btPreset.split('-').map(Number);
+        builderState.roleTarget.Vanguard = v;
+        builderState.roleTarget.Duelist = d;
+        builderState.roleTarget.Strategist = s;
+        renderTeamBuilderView();
+      });
+    });
+  }
 }
 
 function renderTeamCanvas() {
@@ -246,13 +424,17 @@ function renderTeamCanvas() {
 
 function renderDiagnosticsAndSynergy() {
   const { counts, warnings } = computeCompWarnings();
+  const rt = builderState.roleTarget;
+  const modeTag = rt.mode === 'fixed' ? 'fixed' : 'min';
 
   if (dom?.diagnostics) {
     dom.diagnostics.innerHTML = `
       <div class="builder-role-strip">
-        <span class="summary-pill summary-pill--vanguard">Vanguard: <strong>${counts.Vanguard}</strong></span>
-        <span class="summary-pill summary-pill--duelist">Duelist: <strong>${counts.Duelist}</strong></span>
-        <span class="summary-pill summary-pill--strategist">Strategist: <strong>${counts.Strategist}</strong></span>
+        <span class="summary-pill summary-pill--vanguard">Vanguard: <strong>${counts.Vanguard} / ${rt.Vanguard}</strong> <span class="summary-mode-tag">${modeTag}</span></span>
+        <span class="summary-pill summary-pill--duelist">Duelist: <strong>${counts.Duelist} / ${rt.Duelist}</strong> <span class="summary-mode-tag">${modeTag}</span></span>
+        <span class="summary-pill summary-pill--strategist">Strategist: <strong>${counts.Strategist} / ${rt.Strategist}</strong> <span class="summary-mode-tag">${modeTag}</span></span>
+        ${counts.Flex > 0 ? `<span class="summary-pill summary-pill--gold">Flex: <strong>${counts.Flex}</strong></span>` : ''}
+        ${builderState.targetPlaystyle !== 'any' ? `<span class="summary-pill summary-pill--gold">Target: <strong>${escapeHtml(builderState.targetPlaystyle)}</strong></span>` : ''}
       </div>
       <div class="builder-warnings-list">
         ${warnings
@@ -397,10 +579,19 @@ function renderHeroPicker() {
     const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
     const inTeam = teamSet.has(hero.id);
     const tuCount = (TEAM_UPS_BY_HERO.get(hero.id) || []).length;
+    const syn = getHeroSynergy(hero.id);
+    const fitsTarget =
+      builderState.targetPlaystyle !== 'any' && syn.archetypes.includes(builderState.targetPlaystyle);
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `ranked-hero-tile ${inTeam ? 'ranked-hero-tile--ally' : ''}`;
+    btn.className = [
+      'ranked-hero-tile',
+      inTeam ? 'ranked-hero-tile--ally' : '',
+      fitsTarget && !inTeam ? 'ranked-hero-tile--style-match' : ''
+    ]
+      .filter(Boolean)
+      .join(' ');
     btn.style.setProperty('--hero-color', meta.color);
     btn.style.setProperty('--hero-border', meta.border);
     btn.style.setProperty('--hero-bg', meta.bg);
@@ -408,7 +599,13 @@ function renderHeroPicker() {
     btn.innerHTML = `
       <div class="ranked-hero-tile__top">
         ${renderHeroPortraitHtml(hero, meta, 'ranked-hero-tile__avatar')}
-        ${inTeam ? '<span class="tile-tag tile-tag--ally">IN COMP</span>' : `<span class="tile-tag">${tuCount} TU</span>`}
+        ${
+          inTeam
+            ? '<span class="tile-tag tile-tag--ally">IN COMP</span>'
+            : fitsTarget
+              ? `<span class="tile-tag tile-tag--style">${escapeHtml(builderState.targetPlaystyle)}</span>`
+              : `<span class="tile-tag">${tuCount} TU</span>`
+        }
       </div>
       <div class="ranked-hero-tile__name">${escapeHtml(hero.name)}</div>
     `;
@@ -553,7 +750,7 @@ export function initTeamBuilderView(options = {}) {
       const h = HERO_BY_ID[id];
       return `${i + 1}. ${h.name} (${h.role})`;
     });
-    const text = `**MR Codex Team Comp (${builderState.teamIds.length}/6)**\n${lines.join('\n')}`;
+    const text = `**Rivalry Team Comp (${builderState.teamIds.length}/6)**\n${lines.join('\n')}`;
     try {
       await navigator.clipboard.writeText(text);
       notify('Copied team comp to clipboard!', 'success');
@@ -591,6 +788,7 @@ export function renderTeamBuilderView() {
   if (!dom) dom = getDomRefs();
   renderTeamCanvas();
   renderSavedComps();
+  renderTargetsBar();
   renderDiagnosticsAndSynergy();
   renderHeroPicker();
   renderRecommendationsPanel();

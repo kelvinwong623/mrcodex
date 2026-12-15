@@ -15,10 +15,49 @@ import { initTeamBuilderView, renderTeamBuilderView } from './teamBuilderView.js
 import { initEventsStoreView, renderEventsStoreView } from './eventsStoreView.js';
 import { renderHeroPortraitHtml } from './avatar.js';
 
+const VALID_PLAYSTYLES = new Set(['any', 'Brawl', 'Dive', 'Poke', 'Anti-Dive', 'Sustain']);
+const VALID_ROLE_MODES = new Set(['off', 'min', 'fixed']);
+const ROLE_PRESETS = {
+  '2-2-2': { Vanguard: 2, Duelist: 2, Strategist: 2, defaultMode: 'fixed' },
+  '1-3-2': { Vanguard: 1, Duelist: 3, Strategist: 2, defaultMode: 'fixed' },
+  '1-1-1': { Vanguard: 1, Duelist: 1, Strategist: 1, defaultMode: 'min' }
+};
+
+function clampRoleCount(val) {
+  const num = Number.parseInt(val, 10);
+  if (Number.isNaN(num)) return 0;
+  return Math.max(0, Math.min(6, num));
+}
+
+function normalizeSquadState(rawState) {
+  if (!VALID_PLAYSTYLES.has(rawState.playstyle)) {
+    rawState.playstyle = 'any';
+  }
+  const rr = rawState.roleRule;
+  if (!rr || typeof rr !== 'object') {
+    if (rawState.compMode === 'balanced') {
+      rawState.roleRule = { mode: 'fixed', Vanguard: 2, Duelist: 2, Strategist: 2 };
+    } else if (rawState.compMode === 'min-support-tank') {
+      rawState.roleRule = { mode: 'min', Vanguard: 1, Duelist: 0, Strategist: 1 };
+    } else {
+      rawState.roleRule = { mode: 'off', Vanguard: 2, Duelist: 2, Strategist: 2 };
+    }
+  } else {
+    rawState.roleRule = {
+      mode: VALID_ROLE_MODES.has(rr.mode) ? rr.mode : 'off',
+      Vanguard: clampRoleCount(rr.Vanguard ?? 2),
+      Duelist: clampRoleCount(rr.Duelist ?? 2),
+      Strategist: clampRoleCount(rr.Strategist ?? 2)
+    };
+  }
+  return rawState;
+}
+
 const { state: initialState, importedFromLink } = loadState();
 
-let state = initialState;
-let activeTab = 'squad'; // 'squad' | 'profiles' | 'codex' | 'patches' | 'ranked'
+let state = normalizeSquadState(initialState);
+let activeTab = 'squad'; // 'squad' | 'profiles' | 'codex' | 'updates' | 'ranked' | 'builder'
+let activeUpdatesSubtab = 'patches'; // 'patches' | 'events'
 let heroSearch = '';
 let heroRoleFilter = 'ALL';
 let showOnlySelectedFavs = false;
@@ -29,13 +68,16 @@ let toastTimeout = null;
 const tabSquadBtn = document.getElementById('tab-squad-btn');
 const tabProfilesBtn = document.getElementById('tab-profiles-btn');
 const tabCodexBtn = document.getElementById('tab-codex-btn');
-const tabPatchesBtn = document.getElementById('tab-patches-btn');
+const tabUpdatesBtn = document.getElementById('tab-updates-btn');
 const tabRankedBtn = document.getElementById('tab-ranked-btn');
 const tabBuilderBtn = document.getElementById('tab-builder-btn');
-const tabEventsBtn = document.getElementById('tab-events-btn');
+const subtabPatchesBtn = document.getElementById('subtab-patches-btn');
+const subtabEventsBtn = document.getElementById('subtab-events-btn');
+
 const squadView = document.getElementById('squad-view');
 const profilesView = document.getElementById('profiles-view');
 const codexView = document.getElementById('codex-view');
+const updatesView = document.getElementById('updates-view');
 const patchesView = document.getElementById('patches-view');
 const rankedView = document.getElementById('ranked-view');
 const builderView = document.getElementById('builder-view');
@@ -45,8 +87,17 @@ const rollAllBtn = document.getElementById('roll-all-btn');
 const clearLocksBtn = document.getElementById('clear-locks-btn');
 const copySquadBtn = document.getElementById('copy-squad-btn');
 const shareLinkBtn = document.getElementById('share-link-btn');
-const compModeSelect = document.getElementById('comp-mode-select');
+const playstyleSelect = document.getElementById('playstyle-select');
 const allowDuplicatesCheckbox = document.getElementById('allow-duplicates-checkbox');
+
+const roleLimitsPanel = document.getElementById('role-limits-panel');
+const roleLimitsCounters = document.getElementById('role-limits-counters');
+const roleLimitInputs = {
+  Vanguard: document.getElementById('role-limit-vanguard-input'),
+  Duelist: document.getElementById('role-limit-duelist-input'),
+  Strategist: document.getElementById('role-limit-strategist-input')
+};
+const roleLimitsTotalHint = document.getElementById('role-limits-total-hint');
 
 const squadGrid = document.getElementById('squad-grid');
 const statusBanner = document.getElementById('status-banner');
@@ -108,19 +159,47 @@ function persistAndRender() {
   render();
 }
 
+function syncUpdatesSubtabs() {
+  const subtabs = [
+    ['patches', subtabPatchesBtn, patchesView],
+    ['events', subtabEventsBtn, eventsView]
+  ];
+  for (const [key, btn, view] of subtabs) {
+    const isActive = activeUpdatesSubtab === key;
+    if (btn) {
+      btn.classList.toggle('subtab-btn--active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+    }
+    if (view) {
+      view.classList.toggle('hidden', !isActive);
+    }
+  }
+}
+
+function setUpdatesSubtab(subtab) {
+  activeUpdatesSubtab = subtab === 'events' ? 'events' : 'patches';
+  syncUpdatesSubtabs();
+  render();
+}
+
 function setTab(tab) {
-  activeTab = tab;
+  if (tab === 'patches' || tab === 'events') {
+    activeUpdatesSubtab = tab;
+    activeTab = 'updates';
+  } else {
+    activeTab = tab;
+  }
+
   const tabs = [
     ['squad', tabSquadBtn, squadView],
     ['profiles', tabProfilesBtn, profilesView],
     ['codex', tabCodexBtn, codexView],
-    ['patches', tabPatchesBtn, patchesView],
+    ['updates', tabUpdatesBtn, updatesView],
     ['ranked', tabRankedBtn, rankedView],
-    ['builder', tabBuilderBtn, builderView],
-    ['events', tabEventsBtn, eventsView]
+    ['builder', tabBuilderBtn, builderView]
   ];
   for (const [key, btn, view] of tabs) {
-    const isActive = tab === key;
+    const isActive = activeTab === key;
     if (btn) {
       btn.classList.toggle('nav-tab--active', isActive);
       btn.setAttribute('aria-selected', String(isActive));
@@ -129,6 +208,7 @@ function setTab(tab) {
       view.classList.toggle('hidden', !isActive);
     }
   }
+  syncUpdatesSubtabs();
   render();
 }
 
@@ -160,13 +240,28 @@ function handleRollSquad(targetSlotIndex = null) {
   const result = rollSquad({
     slots: workingSlots,
     profilesById,
-    compMode: targetSlotIndex === null ? state.compMode : 'any',
+    playstyle: state.playstyle,
+    roleRule:
+      targetSlotIndex === null
+        ? state.roleRule
+        : {
+            mode: 'off',
+            Vanguard: state.roleRule.Vanguard,
+            Duelist: state.roleRule.Duelist,
+            Strategist: state.roleRule.Strategist
+          },
     allowDuplicates: state.allowDuplicates
   });
 
   if (!result.ok) {
     showBanner(result.error, 'error');
     return;
+  }
+
+  if (Array.isArray(result.warnings) && result.warnings.length > 0) {
+    showBanner(result.warnings.join(' • '), 'warn');
+  } else if (typeof result.warnings === 'string' && result.warnings.trim()) {
+    showBanner(result.warnings, 'warn');
   }
 
   const rolledIndices = [];
@@ -194,7 +289,8 @@ function handleRollSquad(targetSlotIndex = null) {
       {
         id: Date.now(),
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        compMode: state.compMode,
+        playstyle: state.playstyle,
+        roleRule: { ...state.roleRule },
         entries: snapshot
       },
       ...state.history
@@ -236,8 +332,84 @@ function toggleSlotFavoritesOnly(slotIndex, checked) {
 }
 
 function renderControls() {
-  compModeSelect.value = state.compMode;
-  allowDuplicatesCheckbox.checked = state.allowDuplicates;
+  if (playstyleSelect) {
+    playstyleSelect.value = state.playstyle || 'any';
+  }
+  if (allowDuplicatesCheckbox) {
+    allowDuplicatesCheckbox.checked = state.allowDuplicates;
+  }
+
+  const rr = state.roleRule || { mode: 'off', Vanguard: 2, Duelist: 2, Strategist: 2 };
+  const isOff = rr.mode === 'off';
+
+  roleLimitsPanel?.querySelectorAll('[data-role-mode]').forEach((btn) => {
+    const active = btn.dataset.roleMode === rr.mode;
+    btn.classList.toggle('segmented-btn--active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  if (roleLimitsCounters) {
+    roleLimitsCounters.classList.toggle('role-limits__counters--disabled', isOff);
+  }
+
+  for (const role of ROLES) {
+    const input = roleLimitInputs[role];
+    if (input) {
+      input.value = String(rr[role] ?? 0);
+      input.disabled = isOff;
+    }
+  }
+
+  roleLimitsPanel?.querySelectorAll('[data-role-step]').forEach((btn) => {
+    btn.disabled = isOff;
+  });
+
+  roleLimitsPanel?.querySelectorAll('[data-role-preset]').forEach((btn) => {
+    const preset = ROLE_PRESETS[btn.dataset.rolePreset];
+    const matches =
+      !isOff &&
+      preset &&
+      rr.Vanguard === preset.Vanguard &&
+      rr.Duelist === preset.Duelist &&
+      rr.Strategist === preset.Strategist;
+    btn.classList.toggle('btn--active-mode', Boolean(matches));
+  });
+
+  if (roleLimitsTotalHint) {
+    const activePlayers = state.slots.filter((s) => s.enabled).length;
+    const sum = (rr.Vanguard || 0) + (rr.Duelist || 0) + (rr.Strategist || 0);
+    if (isOff) {
+      roleLimitsTotalHint.textContent = 'No role caps';
+      roleLimitsTotalHint.className = 'role-limits__hint';
+    } else if (rr.mode === 'fixed') {
+      roleLimitsTotalHint.textContent = `Fixed: ${sum} / ${activePlayers} active`;
+      roleLimitsTotalHint.className = `role-limits__hint ${sum !== activePlayers ? 'role-limits__hint--warn' : ''}`;
+    } else {
+      roleLimitsTotalHint.textContent = `Min total: ${sum} / ${activePlayers} active`;
+      roleLimitsTotalHint.className = `role-limits__hint ${sum > activePlayers ? 'role-limits__hint--warn' : ''}`;
+    }
+  }
+}
+
+const PIN_ROLE_GROUPS = ['Vanguard', 'Duelist', 'Strategist', 'Multi-Role'];
+
+function buildPinHeroOptionsHtml(selectedHeroId) {
+  const randomOpt = `<option value="" ${!selectedHeroId ? 'selected' : ''}>🎲 Random Roll</option>`;
+  const groupsHtml = PIN_ROLE_GROUPS.map((groupRole) => {
+    const heroesInGroup = HEROES.filter((h) => h.role === groupRole);
+    if (heroesInGroup.length === 0) return '';
+    return `
+      <optgroup label="${escapeHtml(groupRole)}">
+        ${heroesInGroup
+          .map(
+            (h) =>
+              `<option value="${escapeHtml(h.id)}" ${h.id === selectedHeroId ? 'selected' : ''}>${escapeHtml(h.name)}</option>`
+          )
+          .join('')}
+      </optgroup>
+    `;
+  }).join('');
+  return randomOpt + groupsHtml;
 }
 
 function renderRoleSummary() {
@@ -274,6 +446,7 @@ function renderSquadGrid() {
     const roleMeta = displayRole ? ROLE_META[displayRole] : null;
     const poolInfo = getEligibleHeroes(slot, profilesById);
     const favCount = profile ? profile.favorites.length : 0;
+    const isPinned = Boolean(slot.locked && hero);
 
     const card = document.createElement('article');
     card.className = [
@@ -316,16 +489,30 @@ function renderSquadGrid() {
         </div>
       </div>
 
-      <div class="slot-card__profile-row">
-        <label class="slot-profile-label" for="slot-profile-${slot.slotIndex}">Profile</label>
-        <select id="slot-profile-${slot.slotIndex}" class="slot-profile-select" aria-label="Profile for Slot ${slot.slotIndex + 1}">
-          ${state.profiles
-            .map(
-              (p) =>
-                `<option value="${p.id}" ${p.id === slot.profileId ? 'selected' : ''}>${escapeHtml(p.name)} (${p.favorites.length}★)</option>`
-            )
-            .join('')}
-        </select>
+      <div class="slot-card__controls-stack">
+        <div class="slot-card__profile-row">
+          <label class="slot-profile-label" for="slot-profile-${slot.slotIndex}">Profile</label>
+          <select id="slot-profile-${slot.slotIndex}" class="slot-profile-select" aria-label="Profile for Slot ${slot.slotIndex + 1}">
+            ${state.profiles
+              .map(
+                (p) =>
+                  `<option value="${p.id}" ${p.id === slot.profileId ? 'selected' : ''}>${escapeHtml(p.name)} (${p.favorites.length}★)</option>`
+              )
+              .join('')}
+          </select>
+        </div>
+
+        <div class="slot-card__pin-row">
+          <label class="slot-profile-label" for="slot-pin-${slot.slotIndex}">Pin Hero</label>
+          <select
+            id="slot-pin-${slot.slotIndex}"
+            class="slot-pin-select"
+            aria-label="Pin hero for Slot ${slot.slotIndex + 1}"
+            ${!slot.enabled ? 'disabled' : ''}
+          >
+            ${buildPinHeroOptionsHtml(isPinned ? hero.id : '')}
+          </select>
+        </div>
       </div>
 
       <div class="slot-card__hero-box">
@@ -336,10 +523,22 @@ function renderSquadGrid() {
           <div class="hero-result-info">
             <div class="hero-result-name">${escapeHtml(hero.name)}</div>
             <div class="hero-result-meta">
-              <span class="role-tag" style="color:${roleMeta.color}; border-color:${roleMeta.border}; background:${roleMeta.bg}">
-                ${escapeHtml(displayRole)}
-              </span>
+              ${
+                isPinned && hero.roles.length > 1
+                  ? `<select class="slot-pinned-role-select" aria-label="Pinned role for Slot ${slot.slotIndex + 1}">
+                      ${hero.roles
+                        .map(
+                          (r) =>
+                            `<option value="${escapeHtml(r)}" ${r === displayRole ? 'selected' : ''}>${escapeHtml(r)}</option>`
+                        )
+                        .join('')}
+                    </select>`
+                  : `<span class="role-tag" style="color:${roleMeta.color}; border-color:${roleMeta.border}; background:${roleMeta.bg}">
+                      ${escapeHtml(displayRole)}
+                    </span>`
+              }
               ${hero.role === 'Multi-Role' ? '<span class="multi-badge">Multi-Role</span>' : ''}
+              ${isPinned ? '<span class="pinned-badge">PINNED</span>' : ''}
             </div>
           </div>
         `
@@ -353,26 +552,30 @@ function renderSquadGrid() {
       </div>
 
       <div class="slot-card__filter-row">
-        <label class="checkbox-label">
-          <input type="checkbox" class="slot-fav-checkbox" ${slot.favoritesOnly ? 'checked' : ''} />
+        <label class="checkbox-label ${isPinned ? 'checkbox-label--disabled' : ''}">
+          <input type="checkbox" class="slot-fav-checkbox" ${slot.favoritesOnly ? 'checked' : ''} ${isPinned ? 'disabled' : ''} />
           <span>Favorites only</span>
         </label>
-        <span class="pool-pill ${poolInfo.error ? 'pool-pill--warn' : ''}">
-          ${
-            slot.favoritesOnly
-              ? favCount > 0
-                ? `${favCount} favorite${favCount === 1 ? '' : 's'}`
-                : '0 favs!'
-              : `All ${HEROES.length} heroes`
-          }
-        </span>
+        ${
+          isPinned
+            ? '<span class="pool-pill pool-pill--pinned">Locked / Pinned — excluded from random roll</span>'
+            : `<span class="pool-pill ${poolInfo.error ? 'pool-pill--warn' : ''}">
+                ${
+                  slot.favoritesOnly
+                    ? favCount > 0
+                      ? `${favCount} favorite${favCount === 1 ? '' : 's'}`
+                      : '0 favs!'
+                    : `All ${HEROES.length} heroes`
+                }
+              </span>`
+        }
       </div>
 
       <div class="slot-card__footer">
         <button type="button" class="btn btn--subtle btn--sm" data-action="edit-favs">
           Edit Favorites
         </button>
-        <button type="button" class="btn btn--secondary btn--sm" data-action="reroll-one" ${!slot.enabled ? 'disabled' : ''}>
+        <button type="button" class="btn btn--secondary btn--sm" data-action="reroll-one" ${!slot.enabled || isPinned ? 'disabled' : ''}>
           ↻ Re-roll
         </button>
       </div>
@@ -395,12 +598,37 @@ function renderSquadGrid() {
       updateSlotProfile(slot.slotIndex, e.target.value);
     });
 
+    card.querySelector('.slot-pin-select').addEventListener('change', (e) => {
+      const heroId = e.target.value;
+      if (!heroId) {
+        slot.locked = false;
+        slot.assignedHeroId = null;
+        slot.assignedRole = null;
+      } else {
+        const chosen = HERO_BY_ID[heroId];
+        if (!chosen) return;
+        slot.enabled = true;
+        slot.assignedHeroId = chosen.id;
+        slot.assignedRole = chosen.roles[0];
+        slot.locked = true;
+      }
+      showBanner(null);
+      persistAndRender();
+    });
+
+    card.querySelector('.slot-pinned-role-select')?.addEventListener('change', (e) => {
+      slot.assignedRole = e.target.value;
+      showBanner(null);
+      persistAndRender();
+    });
+
     card.querySelector('.slot-fav-checkbox').addEventListener('change', (e) => {
       toggleSlotFavoritesOnly(slot.slotIndex, e.target.checked);
     });
 
     card.querySelector('[data-action="lock"]').addEventListener('click', () => {
       slot.locked = !slot.locked;
+      showBanner(null);
       persistAndRender();
     });
 
@@ -424,6 +652,21 @@ function renderSquadGrid() {
   }
 }
 
+function formatHistoryBadge(item) {
+  if (item.playstyle !== undefined || item.roleRule !== undefined) {
+    const styleLabel = !item.playstyle || item.playstyle === 'any' ? 'Any Playstyle' : item.playstyle;
+    const rr = item.roleRule;
+    if (rr && rr.mode && rr.mode !== 'off') {
+      const modeLabel = rr.mode === 'fixed' ? 'Fixed' : 'Min';
+      return `${styleLabel} • ${modeLabel} ${rr.Vanguard ?? 0}-${rr.Duelist ?? 0}-${rr.Strategist ?? 0}`;
+    }
+    return styleLabel;
+  }
+  if (item.compMode === 'balanced') return '2-2-2';
+  if (item.compMode === 'min-support-tank') return '1+ Tank/Supp';
+  return 'Any Role';
+}
+
 function renderHistory() {
   if (state.history.length === 0) {
     historyList.innerHTML = '<div class="empty-muted">No rolls yet. Your recent squads will show up here.</div>';
@@ -436,7 +679,7 @@ function renderHistory() {
       <div class="history-item">
         <div class="history-item__head">
           <span>${escapeHtml(item.timestamp)}</span>
-          <span class="history-comp">${item.compMode === 'balanced' ? '2-2-2' : item.compMode === 'min-support-tank' ? '1+ Tank/Supp' : 'Any Role'}</span>
+          <span class="history-comp">${escapeHtml(formatHistoryBadge(item))}</span>
         </div>
         <div class="history-chips">
           ${item.entries
@@ -618,17 +861,18 @@ function render() {
   renderProfilesSidebar();
   renderProfileEditor();
   renderHeroCodexView();
-  if (activeTab === 'patches') {
-    renderPatchNotesView();
+  if (activeTab === 'updates') {
+    if (activeUpdatesSubtab === 'patches') {
+      renderPatchNotesView();
+    } else {
+      renderEventsStoreView();
+    }
   }
   if (activeTab === 'ranked') {
     renderRankedDraftView();
   }
   if (activeTab === 'builder') {
     renderTeamBuilderView();
-  }
-  if (activeTab === 'events') {
-    renderEventsStoreView();
   }
 }
 
@@ -644,23 +888,67 @@ function escapeHtml(str) {
 tabSquadBtn.addEventListener('click', () => setTab('squad'));
 tabProfilesBtn.addEventListener('click', () => setTab('profiles'));
 tabCodexBtn?.addEventListener('click', () => setTab('codex'));
-tabPatchesBtn?.addEventListener('click', () => setTab('patches'));
+tabUpdatesBtn?.addEventListener('click', () => setTab('updates'));
 tabRankedBtn?.addEventListener('click', () => setTab('ranked'));
 tabBuilderBtn?.addEventListener('click', () => setTab('builder'));
-tabEventsBtn?.addEventListener('click', () => setTab('events'));
+subtabPatchesBtn?.addEventListener('click', () => setUpdatesSubtab('patches'));
+subtabEventsBtn?.addEventListener('click', () => setUpdatesSubtab('events'));
 
 rollAllBtn.addEventListener('click', () => handleRollSquad(null));
 
 clearLocksBtn.addEventListener('click', () => {
   for (const slot of state.slots) slot.locked = false;
+  showBanner(null);
   persistAndRender();
   showToast('Unlocked all squad slots');
 });
 
-compModeSelect.addEventListener('change', (e) => {
-  state.compMode = e.target.value;
+playstyleSelect?.addEventListener('change', (e) => {
+  state.playstyle = e.target.value;
   showBanner(null);
   persistAndRender();
+});
+
+roleLimitsPanel?.querySelectorAll('[data-role-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    state.roleRule.mode = btn.dataset.roleMode;
+    showBanner(null);
+    persistAndRender();
+  });
+});
+
+roleLimitsPanel?.querySelectorAll('[data-role-step]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (state.roleRule.mode === 'off') return;
+    const role = btn.dataset.roleStep;
+    const delta = Number(btn.dataset.delta) || 0;
+    state.roleRule[role] = clampRoleCount((state.roleRule[role] ?? 0) + delta);
+    showBanner(null);
+    persistAndRender();
+  });
+});
+
+for (const role of ROLES) {
+  roleLimitInputs[role]?.addEventListener('change', (e) => {
+    state.roleRule[role] = clampRoleCount(e.target.value);
+    showBanner(null);
+    persistAndRender();
+  });
+}
+
+roleLimitsPanel?.querySelectorAll('[data-role-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const preset = ROLE_PRESETS[btn.dataset.rolePreset];
+    if (!preset) return;
+    if (state.roleRule.mode === 'off') {
+      state.roleRule.mode = preset.defaultMode;
+    }
+    state.roleRule.Vanguard = preset.Vanguard;
+    state.roleRule.Duelist = preset.Duelist;
+    state.roleRule.Strategist = preset.Strategist;
+    showBanner(null);
+    persistAndRender();
+  });
 });
 
 allowDuplicatesCheckbox.addEventListener('change', (e) => {
@@ -684,7 +972,7 @@ copySquadBtn.addEventListener('click', async () => {
     return;
   }
 
-  const text = `**MR Codex Squad Roll**\n${lines.join('\n')}`;
+  const text = `**Rivalry Squad Roll**\n${lines.join('\n')}`;
   try {
     await navigator.clipboard.writeText(text);
     showToast('Copied squad to clipboard for Discord!', 'success');
@@ -795,7 +1083,7 @@ exportJsonBtn.addEventListener('click', () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'mr-codex-squad-profiles.json';
+  a.download = 'rivalry-squad-profiles.json';
   a.click();
   URL.revokeObjectURL(url);
   showToast('Exported profiles & squad settings!', 'success');
@@ -808,7 +1096,7 @@ importJsonInput.addEventListener('change', (e) => {
   reader.onload = () => {
     try {
       const parsed = JSON.parse(String(reader.result));
-      state = sanitizeState(parsed);
+      state = normalizeSquadState(sanitizeState(parsed));
       persistAndRender();
       showToast('Imported squad profiles!', 'success');
     } catch {
@@ -820,7 +1108,7 @@ importJsonInput.addEventListener('change', (e) => {
 });
 
 resetAllBtn.addEventListener('click', () => {
-  state = createDefaultState();
+  state = normalizeSquadState(createDefaultState());
   persistAndRender();
   showToast('Reset to default 6 profiles.');
 });

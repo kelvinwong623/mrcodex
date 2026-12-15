@@ -4,8 +4,7 @@ import { HERO_DETAILS_DUELIST } from '../data/heroDetailsDuelist.js';
 import {
   HERO_VIDEOS,
   MARVEL_RIVALS_HEROES_URL,
-  RIVALSVISION_HEROES_URL,
-  RIVALSVISION_META_URL
+  RIVALSVISION_HEROES_URL
 } from '../data/heroMedia.js';
 import { renderHeroPortraitHtml } from './avatar.js';
 
@@ -167,8 +166,13 @@ let codexState = {
   roleFilter: 'ALL',
   favoritesOnly: false,
   selectedHeroId: HEROES[0]?.id || null,
-  showVideoEmbed: false
+  showVideoEmbed: false,
+  drawerOpen: typeof window !== 'undefined' ? window.innerWidth >= 1100 : true,
+  expandedAbilities: new Set(),
+  teamUpsOpen: false
 };
+
+let pendingScrollerCenter = false;
 
 let callbacks = {
   getProfiles: () => [],
@@ -186,9 +190,38 @@ function getDomRefs() {
     favsOnlyCheckbox: document.getElementById('codex-favs-only-checkbox'),
     profileSelect: document.getElementById('codex-profile-select'),
     countBadge: document.getElementById('codex-count-badge'),
+    drawerToggleBtn: document.getElementById('codex-drawer-toggle-btn'),
+    heroScroller: document.getElementById('codex-hero-scroller'),
+    layout: document.getElementById('codex-layout'),
+    drawer: document.getElementById('codex-drawer'),
     heroGrid: document.getElementById('codex-hero-grid'),
     detailPanel: document.getElementById('codex-detail-panel')
   };
+}
+
+function selectHero(heroId, scrollScroller = false) {
+  if (!HERO_BY_ID[heroId]) return;
+  if (codexState.selectedHeroId !== heroId) {
+    codexState.selectedHeroId = heroId;
+    codexState.showVideoEmbed = false;
+    codexState.expandedAbilities = new Set();
+    codexState.teamUpsOpen = false;
+  }
+  pendingScrollerCenter = scrollScroller;
+  renderHeroCodexView();
+}
+
+function renderDrawerState() {
+  if (dom?.drawer) {
+    dom.drawer.classList.toggle('hidden', !codexState.drawerOpen);
+  }
+  if (dom?.layout) {
+    dom.layout.classList.toggle('codex-layout--drawer-closed', !codexState.drawerOpen);
+  }
+  if (dom?.drawerToggleBtn) {
+    dom.drawerToggleBtn.setAttribute('aria-expanded', String(codexState.drawerOpen));
+    dom.drawerToggleBtn.textContent = codexState.drawerOpen ? '◂ Hide Roster' : '☰ Show Roster';
+  }
 }
 
 function getFilteredCodexHeroes() {
@@ -266,14 +299,57 @@ function renderProfileDropdown() {
     .join('');
 }
 
-function renderCodexHeroGrid(filteredHeroes) {
-  if (!dom?.heroGrid) return;
-  const profile = callbacks.getSelectedProfile();
-  const favSet = new Set(profile?.favorites || []);
+function renderCodexHeroScroller(filteredHeroes) {
+  if (!dom?.heroScroller) return;
 
-  if (dom.countBadge) {
+  if (filteredHeroes.length === 0) {
+    dom.heroScroller.innerHTML = '<div class="empty-muted">No heroes match the active filters.</div>';
+    return;
+  }
+
+  dom.heroScroller.innerHTML = '';
+  let activePill = null;
+
+  for (const hero of filteredHeroes) {
+    const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
+    const isSelected = hero.id === codexState.selectedHeroId;
+
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `codex-scroller-pill ${isSelected ? 'codex-scroller-pill--active' : ''}`;
+    pill.style.setProperty('--hero-color', meta.color);
+    pill.style.setProperty('--hero-bg', meta.bg);
+    pill.style.setProperty('--hero-border', meta.border);
+    pill.setAttribute('role', 'option');
+    pill.setAttribute('aria-selected', String(isSelected));
+    pill.dataset.codexScrollerHero = hero.id;
+
+    pill.innerHTML = `
+      ${renderHeroPortraitHtml(hero, meta, 'codex-scroller-avatar')}
+      <span class="codex-scroller-pill__name">${escapeHtml(hero.name)}</span>
+      <span class="codex-role-dot" style="background:${meta.color}" title="${escapeHtml(hero.role)}"></span>
+    `;
+
+    pill.addEventListener('click', () => selectHero(hero.id, true));
+
+    if (isSelected) activePill = pill;
+    dom.heroScroller.appendChild(pill);
+  }
+
+  if (pendingScrollerCenter && activePill) {
+    pendingScrollerCenter = false;
+    activePill.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+  }
+}
+
+function renderCodexHeroGrid(filteredHeroes) {
+  if (dom?.countBadge) {
     dom.countBadge.textContent = `${filteredHeroes.length} / ${HEROES.length} Heroes`;
   }
+  if (!dom?.heroGrid) return;
+
+  const profile = callbacks.getSelectedProfile();
+  const favSet = new Set(profile?.favorites || []);
 
   if (filteredHeroes.length === 0) {
     dom.heroGrid.innerHTML = '<div class="empty-muted">No heroes match your search or role filter.</div>';
@@ -283,7 +359,6 @@ function renderCodexHeroGrid(filteredHeroes) {
   dom.heroGrid.innerHTML = '';
 
   for (const hero of filteredHeroes) {
-    const details = getHeroDetails(hero);
     const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
     const isSelected = hero.id === codexState.selectedHeroId;
     const isFav = favSet.has(hero.id);
@@ -302,30 +377,18 @@ function renderCodexHeroGrid(filteredHeroes) {
     card.style.setProperty('--hero-border', meta.border);
     card.setAttribute('aria-pressed', String(isSelected));
 
-    const hpText = details.baseHp ? `${details.baseHp} HP` : 'HP —';
-    const abilityCount = details.abilities.length;
-    const abilityLabel = `${abilityCount} ${abilityCount === 1 ? 'Ability' : 'Abilities'}`;
-
     card.innerHTML = `
-      <div class="codex-hero-card__top">
-        ${renderHeroPortraitHtml(hero, meta, 'codex-hero-emblem')}
-        <span class="codex-hero-fav-mark ${isFav ? 'codex-hero-fav-mark--on' : ''}" title="${isFav ? 'Favorited' : 'Not favorited'}">
-          ${isFav ? '★' : '☆'}
-        </span>
+      ${renderHeroPortraitHtml(hero, meta, 'codex-hero-emblem')}
+      <div class="codex-hero-card__info">
+        <div class="codex-hero-card__name">${escapeHtml(hero.name)}</div>
+        <div class="codex-hero-card__role" style="color:${meta.color}">${escapeHtml(hero.role)}</div>
       </div>
-      <div class="codex-hero-card__name">${escapeHtml(hero.name)}</div>
-      <div class="codex-hero-card__role" style="color:${meta.color}">${escapeHtml(hero.role)}</div>
-      <div class="codex-hero-card__stats">
-        <span class="mini-stat-chip">${escapeHtml(hpText)}</span>
-        <span class="mini-stat-chip">${escapeHtml(abilityLabel)}</span>
-      </div>
+      <span class="codex-hero-fav-mark ${isFav ? 'codex-hero-fav-mark--on' : ''}" title="${isFav ? 'Favorited' : 'Not favorited'}">
+        ${isFav ? '★' : '☆'}
+      </span>
     `;
 
-    card.addEventListener('click', () => {
-      codexState.selectedHeroId = hero.id;
-      codexState.showVideoEmbed = false;
-      renderHeroCodexView();
-    });
+    card.addEventListener('click', () => selectHero(hero.id, true));
 
     dom.heroGrid.appendChild(card);
   }
@@ -345,56 +408,78 @@ function renderCodexDetailPanel() {
   const profile = callbacks.getSelectedProfile();
   const isFav = Boolean(profile && (profile.favorites || []).includes(hero.id));
   const videoInfo = HERO_VIDEOS?.[hero.id] || null;
+  const allExpanded =
+    details.abilities.length > 0 &&
+    details.abilities.every((_, idx) => codexState.expandedAbilities.has(idx));
+
+  const vitalsParts = [
+    `HP ${details.baseHp || '—'}`,
+    `Speed ${details.moveSpeed || '—'}`,
+    `${details.abilities.length} ${details.abilities.length === 1 ? 'Ability' : 'Abilities'}`,
+    `${details.teamUps.length} ${details.teamUps.length === 1 ? 'Team-Up' : 'Team-Ups'}`
+  ];
 
   const abilitiesHtml =
     details.abilities.length > 0
       ? details.abilities
-          .map((ab) => {
-            const statPills = [];
-            if (ab.cooldown) {
-              statPills.push(`<span class="ability-stat ability-stat--cd">CD: <strong>${escapeHtml(ab.cooldown)}</strong></span>`);
-            }
+          .map((ab, idx) => {
+            const isExpanded = codexState.expandedAbilities.has(idx);
+            const headerBadges = [];
             if (ab.damage) {
-              statPills.push(`<span class="ability-stat ability-stat--dmg">DMG: <strong>${escapeHtml(ab.damage)}</strong></span>`);
+              headerBadges.push(`<span class="ability-stat ability-stat--dmg">DMG <strong>${escapeHtml(ab.damage)}</strong></span>`);
             }
             if (ab.healing) {
-              statPills.push(`<span class="ability-stat ability-stat--heal">HEAL: <strong>${escapeHtml(ab.healing)}</strong></span>`);
+              headerBadges.push(`<span class="ability-stat ability-stat--heal">HEAL <strong>${escapeHtml(ab.healing)}</strong></span>`);
             }
             if (ab.shield) {
-              statPills.push(`<span class="ability-stat ability-stat--shield">SHIELD: <strong>${escapeHtml(ab.shield)}</strong></span>`);
+              headerBadges.push(`<span class="ability-stat ability-stat--shield">SHIELD <strong>${escapeHtml(ab.shield)}</strong></span>`);
+            }
+            if (ab.cooldown) {
+              headerBadges.push(`<span class="ability-stat ability-stat--cd">CD <strong>${escapeHtml(ab.cooldown)}</strong></span>`);
+            }
+
+            const extraStats = [];
+            if (ab.type) {
+              extraStats.push(`<span class="ability-stat">TYPE <strong>${escapeHtml(ab.type)}</strong></span>`);
             }
             if (ab.range) {
-              statPills.push(`<span class="ability-stat">RANGE: <strong>${escapeHtml(ab.range)}</strong></span>`);
+              extraStats.push(`<span class="ability-stat">RANGE <strong>${escapeHtml(ab.range)}</strong></span>`);
             }
             if (ab.ammo) {
-              statPills.push(`<span class="ability-stat">CHARGES/AMMO: <strong>${escapeHtml(ab.ammo)}</strong></span>`);
+              extraStats.push(`<span class="ability-stat">CHARGES <strong>${escapeHtml(ab.ammo)}</strong></span>`);
             }
             if (ab.duration) {
-              statPills.push(`<span class="ability-stat">DURATION: <strong>${escapeHtml(ab.duration)}</strong></span>`);
+              extraStats.push(`<span class="ability-stat">DURATION <strong>${escapeHtml(ab.duration)}</strong></span>`);
             }
 
             return `
-              <article class="ability-card">
-                <div class="ability-card__head">
-                  <div class="ability-card__title-wrap">
+              <article class="ability-card ability-row ${isExpanded ? 'ability-row--open' : ''}">
+                <div class="ability-row__head" data-ability-head="${idx}">
+                  <div class="ability-row__title-group">
                     <span class="keybind-badge ${getKeybindClass(ab.keybind)}">${escapeHtml(ab.keybind)}</span>
-                    <div>
-                      <h4 class="ability-card__name">${escapeHtml(ab.name)}</h4>
-                      ${ab.type ? `<span class="ability-card__type">${escapeHtml(ab.type)}</span>` : ''}
-                    </div>
+                    <h4 class="ability-card__name">${escapeHtml(ab.name)}</h4>
                   </div>
+                  <div class="ability-row__telemetry">
+                    ${headerBadges.join('')}
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn--subtle btn--xs ability-details-btn"
+                    data-ability-toggle="${idx}"
+                    aria-expanded="${isExpanded}"
+                  >
+                    ${isExpanded ? 'Hide ▴' : 'Details ▾'}
+                  </button>
                 </div>
-                ${
-                  statPills.length > 0
-                    ? `<div class="ability-stats-row">${statPills.join('')}</div>`
-                    : ''
-                }
-                ${
-                  ab.description
-                    ? `<p class="ability-card__desc">${escapeHtml(ab.description)}</p>`
-                    : '<p class="ability-card__desc ability-card__desc--muted">No detailed description available.</p>'
-                }
-                ${ab.notes ? `<div class="ability-card__note">${escapeHtml(ab.notes)}</div>` : ''}
+                <div class="ability-row__body ${isExpanded ? '' : 'hidden'}">
+                  ${extraStats.length > 0 ? `<div class="ability-stats-row">${extraStats.join('')}</div>` : ''}
+                  ${
+                    ab.description
+                      ? `<p class="ability-card__desc">${escapeHtml(ab.description)}</p>`
+                      : '<p class="ability-card__desc ability-card__desc--muted">No detailed description available.</p>'
+                  }
+                  ${ab.notes ? `<div class="ability-card__note">${escapeHtml(ab.notes)}</div>` : ''}
+                </div>
               </article>
             `;
           })
@@ -409,9 +494,12 @@ function renderCodexDetailPanel() {
   const teamUpsHtml =
     details.teamUps.length > 0
       ? `
-        <section class="codex-section">
-          <h3 class="codex-section__title">Team-Up Synergies</h3>
-          <div class="teamup-list">
+        <details id="codex-teamups-details" class="codex-teamups-details" ${codexState.teamUpsOpen ? 'open' : ''}>
+          <summary class="codex-teamups-summary">
+            <span>⚡ Team-Ups (${details.teamUps.length})</span>
+            <span class="codex-teamups-chevron" aria-hidden="true">▾</span>
+          </summary>
+          <div class="teamup-list codex-teamups-body">
             ${details.teamUps
               .map(
                 (tu) => `
@@ -431,7 +519,7 @@ function renderCodexDetailPanel() {
               )
               .join('')}
           </div>
-        </section>
+        </details>
       `
       : '';
 
@@ -439,7 +527,7 @@ function renderCodexDetailPanel() {
     <div class="codex-detail-header" style="--hero-color:${meta.color}; --hero-bg:${meta.bg}; --hero-border:${meta.border}">
       <div class="codex-detail-identity">
         ${renderHeroPortraitHtml(hero, meta, 'codex-detail-emblem')}
-        <div>
+        <div class="codex-detail-meta">
           <div class="codex-detail-title-row">
             <h2 class="codex-detail-name">${escapeHtml(hero.name)}</h2>
             <span class="role-tag" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">
@@ -447,63 +535,34 @@ function renderCodexDetailPanel() {
             </span>
             ${hero.role === 'Multi-Role' ? '<span class="multi-badge">Flex All Roles</span>' : ''}
           </div>
+          <div class="codex-vitals-strip">${escapeHtml(vitalsParts.join(' · '))}</div>
           ${details.summary ? `<p class="codex-detail-summary">${escapeHtml(details.summary)}</p>` : `<p class="codex-detail-summary">${escapeHtml(meta.short)}</p>`}
         </div>
       </div>
 
-      <button
-        type="button"
-        id="codex-fav-toggle-btn"
-        class="btn ${isFav ? 'btn--gold-outline' : 'btn--secondary'} codex-fav-btn"
-        aria-pressed="${isFav}"
-      >
-        ${isFav ? '★ Favorited' : '☆ Favorite'} ${profile ? `(${escapeHtml(profile.name)})` : ''}
-      </button>
-    </div>
-
-    <div class="codex-vitals-grid">
-      <div class="vital-card">
-        <span class="vital-card__label">Base HP</span>
-        <span class="vital-card__value">${escapeHtml(details.baseHp || '—')}</span>
+      <div class="codex-header-actions">
+        <button
+          type="button"
+          id="codex-fav-toggle-btn"
+          class="btn btn--sm ${isFav ? 'btn--gold-outline' : 'btn--secondary'} codex-fav-btn"
+          aria-pressed="${isFav}"
+        >
+          ${isFav ? '★ Favorited' : '☆ Favorite'}${profile ? ` (${escapeHtml(profile.name)})` : ''}
+        </button>
+        ${
+          videoInfo?.embedUrl
+            ? `<button type="button" id="codex-video-toggle-btn" class="btn btn--secondary btn--xs">
+                ${codexState.showVideoEmbed ? '▾ Hide Video' : '▶ Ability Video'}
+              </button>`
+            : ''
+        }
+        <a href="${escapeHtml(RIVALSVISION_HEROES_URL || 'https://rivalsvision.com/heroes')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
+          RivalsVision ↗
+        </a>
+        <a href="${escapeHtml(MARVEL_RIVALS_HEROES_URL || 'https://www.marvelrivals.com/heroes/')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
+          Official ↗
+        </a>
       </div>
-      <div class="vital-card">
-        <span class="vital-card__label">Movement Speed</span>
-        <span class="vital-card__value">${escapeHtml(details.moveSpeed || '—')}</span>
-      </div>
-      <div class="vital-card">
-        <span class="vital-card__label">Kit Abilities</span>
-        <span class="vital-card__value">${details.abilities.length || '—'}</span>
-      </div>
-      <div class="vital-card">
-        <span class="vital-card__label">${details.difficulty ? 'Difficulty' : 'Team-Ups'}</span>
-        <span class="vital-card__value">${escapeHtml(details.difficulty || String(details.teamUps.length))}</span>
-      </div>
-    </div>
-
-    <div class="codex-media-bar">
-      ${
-        videoInfo?.embedUrl
-          ? `<button type="button" id="codex-video-toggle-btn" class="btn btn--secondary btn--xs">
-              ${codexState.showVideoEmbed ? '▾ Hide Ability Showcase' : '▶ Watch Ability Showcase'}
-            </button>`
-          : ''
-      }
-      ${
-        videoInfo?.url
-          ? `<a href="${escapeHtml(videoInfo.url)}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
-              YouTube Reveal ↗
-            </a>`
-          : ''
-      }
-      <a href="${escapeHtml(RIVALSVISION_HEROES_URL || 'https://rivalsvision.com/heroes')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
-        RivalsVision Win Rates ↗
-      </a>
-      <a href="${escapeHtml(RIVALSVISION_META_URL || 'https://rivalsvision.com/meta')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
-        Meta Stats ↗
-      </a>
-      <a href="${escapeHtml(MARVEL_RIVALS_HEROES_URL || 'https://www.marvelrivals.com/heroes/')}" target="_blank" rel="noopener noreferrer" class="btn btn--subtle btn--xs">
-        Official Hero Page ↗
-      </a>
     </div>
 
     ${
@@ -527,8 +586,17 @@ function renderCodexDetailPanel() {
 
     <section class="codex-section">
       <div class="codex-section__head">
-        <h3 class="codex-section__title">Abilities & Damage Telemetry</h3>
-        <span class="codex-section__meta">${details.abilities.length} abilities</span>
+        <div class="codex-section__title-group">
+          <h3 class="codex-section__title">Abilities &amp; Telemetry</h3>
+          <span class="codex-section__meta">${details.abilities.length} abilities</span>
+        </div>
+        ${
+          details.abilities.length > 0
+            ? `<button type="button" id="codex-toggle-all-abilities-btn" class="btn btn--subtle btn--xs">
+                ${allExpanded ? 'Collapse All ▴' : 'Expand All ▾'}
+              </button>`
+            : ''
+        }
       </div>
       <div class="abilities-list">
         ${abilitiesHtml}
@@ -536,20 +604,41 @@ function renderCodexDetailPanel() {
     </section>
   `;
 
-  const favBtn = dom.detailPanel.querySelector('#codex-fav-toggle-btn');
-  if (favBtn) {
-    favBtn.addEventListener('click', () => {
-      callbacks.onToggleFavorite(hero.id);
-    });
-  }
+  dom.detailPanel.querySelector('#codex-fav-toggle-btn')?.addEventListener('click', () => {
+    callbacks.onToggleFavorite(hero.id);
+  });
 
-  const videoBtn = dom.detailPanel.querySelector('#codex-video-toggle-btn');
-  if (videoBtn) {
-    videoBtn.addEventListener('click', () => {
-      codexState.showVideoEmbed = !codexState.showVideoEmbed;
+  dom.detailPanel.querySelector('#codex-video-toggle-btn')?.addEventListener('click', () => {
+    codexState.showVideoEmbed = !codexState.showVideoEmbed;
+    renderCodexDetailPanel();
+  });
+
+  dom.detailPanel.querySelector('#codex-teamups-details')?.addEventListener('toggle', (e) => {
+    codexState.teamUpsOpen = Boolean(e.currentTarget.open);
+  });
+
+  dom.detailPanel.querySelector('#codex-toggle-all-abilities-btn')?.addEventListener('click', () => {
+    if (allExpanded) {
+      codexState.expandedAbilities.clear();
+    } else {
+      details.abilities.forEach((_, idx) => codexState.expandedAbilities.add(idx));
+    }
+    renderCodexDetailPanel();
+  });
+
+  dom.detailPanel.querySelectorAll('[data-ability-head]').forEach((headEl) => {
+    headEl.addEventListener('click', (e) => {
+      const idx = Number(headEl.dataset.abilityHead);
+      if (Number.isNaN(idx)) return;
+      if (e.target.closest('button') && !e.target.closest('[data-ability-toggle]')) return;
+      if (codexState.expandedAbilities.has(idx)) {
+        codexState.expandedAbilities.delete(idx);
+      } else {
+        codexState.expandedAbilities.add(idx);
+      }
       renderCodexDetailPanel();
     });
-  }
+  });
 }
 
 export function initHeroCodexView(options = {}) {
@@ -579,24 +668,30 @@ export function initHeroCodexView(options = {}) {
     });
   }
 
+  if (dom.drawerToggleBtn) {
+    dom.drawerToggleBtn.addEventListener('click', () => {
+      codexState.drawerOpen = !codexState.drawerOpen;
+      renderDrawerState();
+    });
+  }
+
   renderHeroCodexView();
 }
 
 export function selectCodexHero(heroId) {
-  if (HERO_BY_ID[heroId]) {
-    codexState.selectedHeroId = heroId;
-    renderHeroCodexView();
-  }
+  selectHero(heroId, true);
 }
 
 export function renderHeroCodexView() {
   if (!dom) dom = getDomRefs();
   renderProfileDropdown();
   renderRoleFilters();
+  renderDrawerState();
   if (dom.favsOnlyCheckbox) {
     dom.favsOnlyCheckbox.checked = codexState.favoritesOnly;
   }
   const filtered = getFilteredCodexHeroes();
+  renderCodexHeroScroller(filtered);
   renderCodexHeroGrid(filtered);
   renderCodexDetailPanel();
 }

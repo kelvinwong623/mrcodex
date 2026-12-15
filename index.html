@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MR Codex — Marvel Rivals Squad Randomizer &amp; Comp Hub</title>
+    <title>Rivalry — Marvel Rivals Squad Randomizer &amp; Comp Hub</title>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
@@ -12,10 +12,10 @@
     <header class="app-header">
       <div class="app-header__inner">
         <div class="brand">
-          <div class="brand__emblem" aria-hidden="true">MR</div>
+          <div class="brand__emblem" aria-hidden="true">RV</div>
           <div class="brand__text">
-            <h1 class="brand__title">MR <span class="brand__accent">CODEX</span></h1>
-            <p class="brand__subtitle">6-Stack Randomizer • Team Builder • Hero Codex • Patch Diffs • Ranked Draft • Events &amp; Store</p>
+            <h1 class="brand__title">RIVAL<span class="brand__accent">RY</span></h1>
+            <p class="brand__subtitle">6-Stack Randomizer • Hero Info • Updates &amp; Store • Rank Drafter • Team Builder</p>
           </div>
         </div>
 
@@ -48,17 +48,17 @@
             aria-selected="false"
           >
             <span class="nav-tab__icon">⚡</span>
-            <span>Hero Codex</span>
+            <span>Hero Info</span>
           </button>
           <button
             type="button"
-            id="tab-patches-btn"
+            id="tab-updates-btn"
             class="nav-tab"
-            aria-controls="patches-view"
+            aria-controls="updates-view"
             aria-selected="false"
           >
-            <span class="nav-tab__icon">📊</span>
-            <span>Patch Notes</span>
+            <span class="nav-tab__icon">📰</span>
+            <span>Updates &amp; Store</span>
           </button>
           <button
             type="button"
@@ -68,7 +68,7 @@
             aria-selected="false"
           >
             <span class="nav-tab__icon">🏆</span>
-            <span>Ranked Draft</span>
+            <span>Rank Drafter</span>
           </button>
           <button
             type="button"
@@ -79,16 +79,6 @@
           >
             <span class="nav-tab__icon">🧩</span>
             <span>Team Builder</span>
-          </button>
-          <button
-            type="button"
-            id="tab-events-btn"
-            class="nav-tab"
-            aria-controls="events-view"
-            aria-selected="false"
-          >
-            <span class="nav-tab__icon">🎁</span>
-            <span>Events &amp; Store</span>
           </button>
         </nav>
       </div>
@@ -105,11 +95,14 @@
             </button>
 
             <div class="control-group">
-              <label for="comp-mode-select" class="control-label">Team Comp</label>
-              <select id="comp-mode-select" class="select-input">
-                <option value="any">Any Role (Pure Random)</option>
-                <option value="balanced">2-2-2 Balanced</option>
-                <option value="min-support-tank">Min 1 Vanguard + 1 Strategist</option>
+              <label for="playstyle-select" class="control-label">Playstyle Comp</label>
+              <select id="playstyle-select" class="select-input">
+                <option value="any">Any Playstyle</option>
+                <option value="Brawl">Brawl</option>
+                <option value="Dive">Dive</option>
+                <option value="Poke">Poke</option>
+                <option value="Anti-Dive">Anti-Dive</option>
+                <option value="Sustain">Sustain</option>
               </select>
             </div>
 
@@ -125,6 +118,52 @@
             <button type="button" id="share-link-btn" class="btn btn--secondary">🔗 Share Link</button>
           </div>
         </div>
+
+        <section id="role-limits-panel" class="role-limits-panel panel" aria-label="Role Limits">
+          <div class="role-limits__mode-block">
+            <span class="control-label">Role Limits</span>
+            <div class="segmented-group" role="group" aria-label="Role limit mode">
+              <button type="button" id="role-mode-off-btn" class="segmented-btn segmented-btn--active" data-role-mode="off">Off</button>
+              <button type="button" id="role-mode-min-btn" class="segmented-btn" data-role-mode="min">Minimum</button>
+              <button type="button" id="role-mode-fixed-btn" class="segmented-btn" data-role-mode="fixed">Fixed</button>
+            </div>
+          </div>
+
+          <div id="role-limits-counters" class="role-limits__counters">
+            <div class="role-counter role-counter--vanguard">
+              <span class="role-counter__label">Vanguard</span>
+              <div class="stepper">
+                <button type="button" class="stepper__btn" data-role-step="Vanguard" data-delta="-1" aria-label="Decrease Vanguard limit">−</button>
+                <input type="number" id="role-limit-vanguard-input" class="stepper__input" min="0" max="6" value="2" aria-label="Vanguard count" />
+                <button type="button" class="stepper__btn" data-role-step="Vanguard" data-delta="1" aria-label="Increase Vanguard limit">+</button>
+              </div>
+            </div>
+            <div class="role-counter role-counter--duelist">
+              <span class="role-counter__label">Duelist</span>
+              <div class="stepper">
+                <button type="button" class="stepper__btn" data-role-step="Duelist" data-delta="-1" aria-label="Decrease Duelist limit">−</button>
+                <input type="number" id="role-limit-duelist-input" class="stepper__input" min="0" max="6" value="2" aria-label="Duelist count" />
+                <button type="button" class="stepper__btn" data-role-step="Duelist" data-delta="1" aria-label="Increase Duelist limit">+</button>
+              </div>
+            </div>
+            <div class="role-counter role-counter--strategist">
+              <span class="role-counter__label">Strategist</span>
+              <div class="stepper">
+                <button type="button" class="stepper__btn" data-role-step="Strategist" data-delta="-1" aria-label="Decrease Strategist limit">−</button>
+                <input type="number" id="role-limit-strategist-input" class="stepper__input" min="0" max="6" value="2" aria-label="Strategist count" />
+                <button type="button" class="stepper__btn" data-role-step="Strategist" data-delta="1" aria-label="Increase Strategist limit">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="role-limits__presets">
+            <span class="control-label">Presets</span>
+            <button type="button" class="btn btn--subtle btn--xs role-preset-btn" data-role-preset="2-2-2">2-2-2</button>
+            <button type="button" class="btn btn--subtle btn--xs role-preset-btn" data-role-preset="1-3-2">1-3-2</button>
+            <button type="button" class="btn btn--subtle btn--xs role-preset-btn" data-role-preset="1-1-1">1-1-1</button>
+            <span id="role-limits-total-hint" class="role-limits__hint"></span>
+          </div>
+        </section>
 
         <div id="status-banner" class="status-banner hidden" role="alert"></div>
 
@@ -226,8 +265,8 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 3: HERO CODEX & DAMAGE STATS ==================== -->
-      <section id="codex-view" class="tab-view hidden" aria-label="Hero Codex and Damage Stats">
+      <!-- ==================== TAB 3: HERO INFO ==================== -->
+      <section id="codex-view" class="tab-view hidden" aria-label="Hero Info and Damage Stats">
         <div class="codex-toolbar panel">
           <div class="codex-toolbar__top">
             <div class="search-wrap codex-search-wrap">
@@ -241,7 +280,7 @@
 
             <div class="codex-toolbar__right">
               <div class="control-group">
-                <label for="codex-profile-select" class="control-label">Active Profile</label>
+                <label for="codex-profile-select" class="control-label">Profile</label>
                 <select id="codex-profile-select" class="select-input"></select>
               </div>
               <label class="checkbox-pill">
@@ -249,59 +288,134 @@
                 <span>Favorites only</span>
               </label>
               <span id="codex-count-badge" class="count-badge">56 / 56 Heroes</span>
+              <button
+                type="button"
+                id="codex-drawer-toggle-btn"
+                class="btn btn--secondary btn--sm"
+                aria-expanded="true"
+                aria-controls="codex-drawer"
+              >
+                ◂ Hide Roster
+              </button>
             </div>
           </div>
 
           <div id="codex-role-filter-row" class="filter-row"></div>
+
+          <div id="codex-hero-scroller" class="codex-hero-scroller" role="listbox" aria-label="Hero quick scroller"></div>
         </div>
 
-        <div class="codex-layout">
-          <div class="codex-grid-pane panel">
+        <div id="codex-layout" class="codex-layout">
+          <aside id="codex-drawer" class="codex-grid-pane panel" aria-label="Hero Roster">
             <div id="codex-hero-grid" class="codex-hero-grid"></div>
-          </div>
+          </aside>
 
-          <aside id="codex-detail-panel" class="codex-detail-panel panel" aria-live="polite"></aside>
+          <section id="codex-detail-panel" class="codex-detail-panel panel" aria-live="polite"></section>
         </div>
       </section>
 
-      <!-- ==================== TAB 4: PATCH NOTES & DIFFS ==================== -->
-      <section id="patches-view" class="tab-view hidden" aria-label="Patch Notes and Diffs">
-        <div class="patches-toolbar panel">
-          <div class="patches-toolbar__top">
-            <div class="mode-switcher" role="group" aria-label="Patch view mode">
-              <button type="button" id="patch-mode-current-btn" class="btn btn--secondary btn--active-mode">
-                Current Patch
-              </button>
-              <button type="button" id="patch-mode-all-btn" class="btn btn--secondary">
-                All Patch Notes
-              </button>
+      <!-- ==================== TAB 4: UPDATES & STORE (PATCH NOTES + EVENTS & STORE) ==================== -->
+      <section id="updates-view" class="tab-view hidden" aria-label="Updates and Store">
+        <div class="updates-subnav panel" role="tablist" aria-label="Updates and Store sections">
+          <button
+            type="button"
+            id="subtab-patches-btn"
+            class="subtab-btn subtab-btn--active"
+            role="tab"
+            aria-controls="patches-view"
+            aria-selected="true"
+          >
+            <span>📊</span>
+            <span>Patch Notes</span>
+          </button>
+          <button
+            type="button"
+            id="subtab-events-btn"
+            class="subtab-btn"
+            role="tab"
+            aria-controls="events-view"
+            aria-selected="false"
+          >
+            <span>🎁</span>
+            <span>Events &amp; Store</span>
+          </button>
+        </div>
+
+        <section id="patches-view" class="subtab-view" aria-label="Patch Notes and Diffs">
+          <div class="patches-toolbar panel">
+            <div class="patches-toolbar__top">
+              <div class="mode-switcher" role="group" aria-label="Patch view mode">
+                <button type="button" id="patch-mode-current-btn" class="btn btn--secondary btn--active-mode">
+                  Current Patch
+                </button>
+                <button type="button" id="patch-mode-all-btn" class="btn btn--secondary">
+                  All Patch Notes
+                </button>
+              </div>
+
+              <div class="search-wrap patches-search-wrap">
+                <input
+                  type="search"
+                  id="patch-search-input"
+                  class="text-input text-input--search"
+                  placeholder="Filter patch changes by hero, ability, or stat..."
+                />
+              </div>
             </div>
 
-            <div class="search-wrap patches-search-wrap">
+            <div id="patch-version-list" class="patch-version-list"></div>
+
+            <div class="patches-filters">
+              <div id="patch-type-filter-row" class="filter-row"></div>
+              <div id="patch-role-filter-row" class="filter-row"></div>
+            </div>
+          </div>
+
+          <div id="patch-stats-summary" class="role-summary-bar panel"></div>
+
+          <div id="patch-notes-list" class="patch-notes-list"></div>
+        </section>
+
+        <section id="events-view" class="subtab-view hidden" aria-label="Live Events and Store">
+          <div id="events-season-banner" class="panel events-banner"></div>
+
+          <div class="panel events-trackers-panel">
+            <span class="control-label">Live Game Trackers &amp; Win-Rate Analytics</span>
+            <div id="events-tracker-row" class="events-tracker-row"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Active, Upcoming &amp; Seasonal Events</h2>
+                <p class="panel-subtitle">Verify current reward tracks, free skins, and competitive dates</p>
+              </div>
+              <div id="events-status-filter-row" class="filter-row"></div>
+            </div>
+            <div id="events-cards-list" class="events-grid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Store Bundles, Passes &amp; Sales</h2>
+                <p class="panel-subtitle">Featured Season 11.5 bundles, Festive Throwback discounts, and Battle Passes</p>
+              </div>
               <input
                 type="search"
-                id="patch-search-input"
-                class="text-input text-input--search"
-                placeholder="Filter patch changes by hero, ability, or stat..."
+                id="store-search-input"
+                class="text-input text-input--search store-search-input"
+                placeholder="Search skin, bundle, or hero..."
               />
             </div>
+            <div id="store-category-filter-row" class="filter-row"></div>
+            <div id="store-items-grid" class="store-grid"></div>
           </div>
-
-          <div id="patch-version-list" class="patch-version-list"></div>
-
-          <div class="patches-filters">
-            <div id="patch-type-filter-row" class="filter-row"></div>
-            <div id="patch-role-filter-row" class="filter-row"></div>
-          </div>
-        </div>
-
-        <div id="patch-stats-summary" class="role-summary-bar panel"></div>
-
-        <div id="patch-notes-list" class="patch-notes-list"></div>
+        </section>
       </section>
 
-      <!-- ==================== TAB 5: RANKED DRAFT & SYNERGY ==================== -->
-      <section id="ranked-view" class="tab-view hidden" aria-label="Ranked Draft and Synergy">
+      <!-- ==================== TAB 5: RANK DRAFTER & SYNERGY ==================== -->
+      <section id="ranked-view" class="tab-view hidden" aria-label="Rank Drafter and Synergy">
         <div id="ranked-board-summary" class="role-summary-bar panel"></div>
 
         <div class="ranked-board-grid">
@@ -412,6 +526,17 @@
             <button type="button" id="builder-save-btn" class="btn btn--secondary btn--sm">💾 Save Comp</button>
           </div>
           <div id="builder-saved-list" class="builder-saved-list"></div>
+
+          <div class="builder-targets-bar">
+            <div class="builder-target-block">
+              <span class="control-label">Target Playstyle</span>
+              <div id="builder-playstyle-row" class="filter-row"></div>
+            </div>
+            <div class="builder-target-block">
+              <span class="control-label">Role Target Mode</span>
+              <div id="builder-role-target-controls" class="builder-role-target-controls"></div>
+            </div>
+          </div>
         </div>
 
         <div id="builder-diagnostics" class="panel builder-diagnostics-panel" aria-live="polite"></div>
@@ -448,44 +573,6 @@
             <div id="builder-rec-role-row" class="filter-row"></div>
             <div id="builder-recommendations" class="ranked-recommendations-list"></div>
           </div>
-        </div>
-      </section>
-
-      <!-- ==================== TAB 7: LIVE EVENTS & STORE ==================== -->
-      <section id="events-view" class="tab-view hidden" aria-label="Live Events and Store">
-        <div id="events-season-banner" class="panel events-banner"></div>
-
-        <div class="panel events-trackers-panel">
-          <span class="control-label">Live Game Trackers &amp; Win-Rate Analytics</span>
-          <div id="events-tracker-row" class="events-tracker-row"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h2 class="panel-title">Active, Upcoming &amp; Seasonal Events</h2>
-              <p class="panel-subtitle">Verify current reward tracks, free skins, and competitive dates</p>
-            </div>
-            <div id="events-status-filter-row" class="filter-row"></div>
-          </div>
-          <div id="events-cards-list" class="events-grid"></div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-header">
-            <div>
-              <h2 class="panel-title">Store Bundles, Passes &amp; Sales</h2>
-              <p class="panel-subtitle">Featured Season 11.5 bundles, Festive Throwback discounts, and Battle Passes</p>
-            </div>
-            <input
-              type="search"
-              id="store-search-input"
-              class="text-input text-input--search store-search-input"
-              placeholder="Search skin, bundle, or hero..."
-            />
-          </div>
-          <div id="store-category-filter-row" class="filter-row"></div>
-          <div id="store-items-grid" class="store-grid"></div>
         </div>
       </section>
     </main>
