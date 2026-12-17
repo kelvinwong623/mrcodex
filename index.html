@@ -181,6 +181,74 @@
           </div>
           <div id="history-list" class="history-list"></div>
         </section>
+
+        <!-- Edit Slot Pop-Up Modal -->
+        <div id="slot-edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="slot-edit-modal-title">
+          <div class="modal-card panel" role="document">
+            <div class="modal-card__head">
+              <div class="modal-card__title-group">
+                <span id="modal-slot-badge" class="slot-badge">P1</span>
+                <div>
+                  <h2 id="slot-edit-modal-title" class="panel-title">Edit Slot 1</h2>
+                  <p class="modal-card__subtitle">Configure player profile, hero pin &amp; roll pool</p>
+                </div>
+              </div>
+              <button type="button" id="slot-edit-close-btn" class="icon-btn modal-close-btn" aria-label="Close slot editor">✕</button>
+            </div>
+
+            <div class="modal-card__body">
+              <div class="modal-field-grid">
+                <div class="field-block">
+                  <label for="modal-slot-name-input" class="control-label">Player Name</label>
+                  <input
+                    type="text"
+                    id="modal-slot-name-input"
+                    class="text-input"
+                    maxlength="32"
+                    placeholder="Player name..."
+                  />
+                </div>
+
+                <div class="field-block">
+                  <label for="modal-slot-profile-select" class="control-label">Friend Profile</label>
+                  <select id="modal-slot-profile-select" class="select-input"></select>
+                </div>
+              </div>
+
+              <div class="modal-field-grid">
+                <div class="field-block">
+                  <label for="modal-slot-pin-select" class="control-label">Pin Specific Hero</label>
+                  <select id="modal-slot-pin-select" class="select-input"></select>
+                </div>
+
+                <div id="modal-slot-pinned-role-wrap" class="field-block hidden">
+                  <label for="modal-slot-pinned-role-select" class="control-label">Pinned Flex Role</label>
+                  <select id="modal-slot-pinned-role-select" class="select-input"></select>
+                </div>
+              </div>
+
+              <div class="modal-toggle-row">
+                <label id="modal-slot-fav-label" class="checkbox-pill modal-fav-pill">
+                  <input type="checkbox" id="modal-slot-fav-only-checkbox" />
+                  <span>Favorites only</span>
+                </label>
+                <span id="modal-slot-pool-pill" class="pool-pill">All 56 heroes</span>
+                <button type="button" id="modal-slot-enabled-btn" class="btn btn--secondary btn--sm modal-status-btn">
+                  ✓ Active in Squad
+                </button>
+              </div>
+            </div>
+
+            <div class="modal-card__foot">
+              <button type="button" id="modal-slot-edit-favs-btn" class="btn btn--gold-outline btn--sm">
+                ★ Edit Favorite Heroes
+              </button>
+              <button type="button" id="slot-edit-done-btn" class="btn btn--roll btn--sm">
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- ==================== TAB 2: PROFILES & FAVORITES ==================== -->
@@ -288,6 +356,10 @@
                 <span>Favorites only</span>
               </label>
               <span id="codex-count-badge" class="count-badge">56 / 56 Heroes</span>
+              <div class="codex-nav-steppers">
+                <button type="button" id="codex-prev-hero-btn" class="btn btn--subtle btn--sm" title="Previous hero">‹ Prev</button>
+                <button type="button" id="codex-next-hero-btn" class="btn btn--subtle btn--sm" title="Next hero">Next ›</button>
+              </div>
               <button
                 type="button"
                 id="codex-drawer-toggle-btn"
@@ -301,8 +373,6 @@
           </div>
 
           <div id="codex-role-filter-row" class="filter-row"></div>
-
-          <div id="codex-hero-scroller" class="codex-hero-scroller" role="listbox" aria-label="Hero quick scroller"></div>
         </div>
 
         <div id="codex-layout" class="codex-layout">

@@ -62,6 +62,7 @@ let heroSearch = '';
 let heroRoleFilter = 'ALL';
 let showOnlySelectedFavs = false;
 let rollingAnimationSlots = new Set();
+let editingSlotIndex = null;
 let toastTimeout = null;
 
 // DOM Refs
@@ -104,6 +105,23 @@ const statusBanner = document.getElementById('status-banner');
 const roleSummaryBar = document.getElementById('role-summary-bar');
 const historyList = document.getElementById('history-list');
 const clearHistoryBtn = document.getElementById('clear-history-btn');
+
+// Slot Edit Modal DOM Refs
+const slotEditModal = document.getElementById('slot-edit-modal');
+const modalSlotBadge = document.getElementById('modal-slot-badge');
+const modalSlotTitle = document.getElementById('slot-edit-modal-title');
+const slotEditCloseBtn = document.getElementById('slot-edit-close-btn');
+const slotEditDoneBtn = document.getElementById('slot-edit-done-btn');
+const modalSlotNameInput = document.getElementById('modal-slot-name-input');
+const modalSlotProfileSelect = document.getElementById('modal-slot-profile-select');
+const modalSlotPinSelect = document.getElementById('modal-slot-pin-select');
+const modalSlotPinnedRoleWrap = document.getElementById('modal-slot-pinned-role-wrap');
+const modalSlotPinnedRoleSelect = document.getElementById('modal-slot-pinned-role-select');
+const modalSlotFavLabel = document.getElementById('modal-slot-fav-label');
+const modalSlotFavOnlyCheckbox = document.getElementById('modal-slot-fav-only-checkbox');
+const modalSlotPoolPill = document.getElementById('modal-slot-pool-pill');
+const modalSlotEnabledBtn = document.getElementById('modal-slot-enabled-btn');
+const modalSlotEditFavsBtn = document.getElementById('modal-slot-edit-favs-btn');
 
 // Profiles DOM Refs
 const profilesListEl = document.getElementById('profiles-list');
@@ -466,164 +484,98 @@ function renderSquadGrid() {
       card.style.setProperty('--role-accent', profile.color);
     }
 
+    const favChipHtml =
+      !isPinned && slot.enabled && slot.favoritesOnly
+        ? `<span class="slot-stage-chip ${poolInfo.error ? 'slot-stage-chip--warn' : 'slot-stage-chip--fav'}" title="Rolling from Favorites Only pool">★ ${favCount} Fav${favCount === 1 ? '' : 's'}</span>`
+        : '';
+
+    const statusChipHtml = !slot.enabled
+      ? '<span class="slot-stage-chip slot-stage-chip--muted">Benched</span>'
+      : isPinned
+        ? '<span class="pinned-badge slot-stage-chip--pin">📌 PINNED</span>'
+        : '';
+
     card.innerHTML = `
       <div class="slot-card__header">
         <div class="slot-card__title-group">
           <span class="slot-badge" style="background:${profile ? profile.color : '#64748b'}">P${slot.slotIndex + 1}</span>
-          <input
-            type="text"
-            class="slot-name-input"
-            value="${escapeHtml(profile ? profile.name : `Player ${slot.slotIndex + 1}`)}"
-            maxlength="32"
-            aria-label="Player name for Slot ${slot.slotIndex + 1}"
-            placeholder="Player name..."
-          />
-        </div>
-        <div class="slot-card__top-actions">
-          <button type="button" class="icon-btn ${slot.locked ? 'icon-btn--active' : ''}" data-action="lock" title="${slot.locked ? 'Unlock slot' : 'Lock hero for next roll'}" ${!hero ? 'disabled' : ''}>
-            ${slot.locked ? '🔒' : '🔓'}
-          </button>
-          <button type="button" class="icon-btn" data-action="toggle-enabled" title="${slot.enabled ? 'Bench player' : 'Activate player'}">
-            ${slot.enabled ? '✓ On' : 'Off'}
-          </button>
-        </div>
-      </div>
-
-      <div class="slot-card__controls-stack">
-        <div class="slot-card__profile-row">
-          <label class="slot-profile-label" for="slot-profile-${slot.slotIndex}">Profile</label>
-          <select id="slot-profile-${slot.slotIndex}" class="slot-profile-select" aria-label="Profile for Slot ${slot.slotIndex + 1}">
+          <select
+            id="slot-profile-${slot.slotIndex}"
+            class="slot-profile-select slot-profile-select--header"
+            aria-label="Player profile for Slot ${slot.slotIndex + 1}"
+            title="Switch friend profile"
+          >
             ${state.profiles
               .map(
                 (p) =>
-                  `<option value="${p.id}" ${p.id === slot.profileId ? 'selected' : ''}>${escapeHtml(p.name)} (${p.favorites.length}★)</option>`
+                  `<option value="${p.id}" ${p.id === slot.profileId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
               )
               .join('')}
           </select>
         </div>
-
-        <div class="slot-card__pin-row">
-          <label class="slot-profile-label" for="slot-pin-${slot.slotIndex}">Pin Hero</label>
-          <select
-            id="slot-pin-${slot.slotIndex}"
-            class="slot-pin-select"
-            aria-label="Pin hero for Slot ${slot.slotIndex + 1}"
-            ${!slot.enabled ? 'disabled' : ''}
+        <div class="slot-card__top-actions">
+          <button
+            type="button"
+            class="icon-btn ${slot.locked ? 'icon-btn--active' : ''}"
+            data-action="lock"
+            title="${slot.locked ? 'Unlock hero for random roll' : 'Lock / pin current hero'}"
+            ${!hero || !slot.enabled ? 'disabled' : ''}
           >
-            ${buildPinHeroOptionsHtml(isPinned ? hero.id : '')}
-          </select>
+            ${slot.locked ? '🔒' : '🔓'}
+          </button>
+          <button
+            type="button"
+            class="btn btn--subtle btn--xs slot-edit-btn"
+            data-action="edit-slot"
+            data-slot-index="${slot.slotIndex}"
+            aria-label="Edit Slot ${slot.slotIndex + 1} settings"
+          >
+            ✎ Edit
+          </button>
         </div>
       </div>
 
-      <div class="slot-card__hero-box">
+      <div class="slot-card__portrait-stage">
+        ${statusChipHtml || favChipHtml ? `<div class="slot-stage-badges">${statusChipHtml}${favChipHtml}</div>` : ''}
         ${
           hero
             ? `
-          ${renderHeroPortraitHtml(hero, roleMeta, 'hero-emblem')}
-          <div class="hero-result-info">
-            <div class="hero-result-name">${escapeHtml(hero.name)}</div>
-            <div class="hero-result-meta">
-              ${
-                isPinned && hero.roles.length > 1
-                  ? `<select class="slot-pinned-role-select" aria-label="Pinned role for Slot ${slot.slotIndex + 1}">
-                      ${hero.roles
-                        .map(
-                          (r) =>
-                            `<option value="${escapeHtml(r)}" ${r === displayRole ? 'selected' : ''}>${escapeHtml(r)}</option>`
-                        )
-                        .join('')}
-                    </select>`
-                  : `<span class="role-tag" style="color:${roleMeta.color}; border-color:${roleMeta.border}; background:${roleMeta.bg}">
-                      ${escapeHtml(displayRole)}
-                    </span>`
-              }
-              ${hero.role === 'Multi-Role' ? '<span class="multi-badge">Multi-Role</span>' : ''}
-              ${isPinned ? '<span class="pinned-badge">PINNED</span>' : ''}
+          <div class="slot-portrait-focus">
+            ${renderHeroPortraitHtml(hero, roleMeta, 'hero-emblem hero-emblem--lg')}
+          </div>
+          <div class="hero-result-info hero-result-info--centered">
+            <div class="hero-result-name hero-result-name--lg">${escapeHtml(hero.name)}</div>
+            <div class="hero-result-meta hero-result-meta--centered">
+              <span class="role-tag" style="color:${roleMeta.color}; border-color:${roleMeta.border}; background:${roleMeta.bg}">
+                ${escapeHtml(displayRole)}
+              </span>
+              ${hero.role === 'Multi-Role' ? '<span class="multi-badge">Flex</span>' : ''}
             </div>
           </div>
         `
             : `
-          <div class="hero-empty">
-            <span class="hero-empty__icon">?</span>
+          <div class="hero-empty hero-empty--lg">
+            <span class="hero-empty__icon hero-empty__icon--lg">?</span>
             <span class="hero-empty__text">${slot.enabled ? 'Ready to roll' : 'Benched'}</span>
           </div>
         `
         }
       </div>
 
-      <div class="slot-card__filter-row">
-        <label class="checkbox-label ${isPinned ? 'checkbox-label--disabled' : ''}">
-          <input type="checkbox" class="slot-fav-checkbox" ${slot.favoritesOnly ? 'checked' : ''} ${isPinned ? 'disabled' : ''} />
-          <span>Favorites only</span>
-        </label>
-        ${
-          isPinned
-            ? '<span class="pool-pill pool-pill--pinned">Locked / Pinned — excluded from random roll</span>'
-            : `<span class="pool-pill ${poolInfo.error ? 'pool-pill--warn' : ''}">
-                ${
-                  slot.favoritesOnly
-                    ? favCount > 0
-                      ? `${favCount} favorite${favCount === 1 ? '' : 's'}`
-                      : '0 favs!'
-                    : `All ${HEROES.length} heroes`
-                }
-              </span>`
-        }
-      </div>
-
-      <div class="slot-card__footer">
-        <button type="button" class="btn btn--subtle btn--sm" data-action="edit-favs">
-          Edit Favorites
-        </button>
-        <button type="button" class="btn btn--secondary btn--sm" data-action="reroll-one" ${!slot.enabled || isPinned ? 'disabled' : ''}>
+      <div class="slot-card__footer slot-card__footer--single">
+        <button
+          type="button"
+          class="btn btn--secondary btn--sm slot-reroll-btn"
+          data-action="reroll-one"
+          ${!slot.enabled || isPinned ? 'disabled' : ''}
+        >
           ↻ Re-roll
         </button>
       </div>
     `;
 
-    const nameInput = card.querySelector('.slot-name-input');
-    nameInput.addEventListener('input', (e) => {
-      if (!profile) return;
-      profile.name = e.target.value.slice(0, 32) || `Player ${slot.slotIndex + 1}`;
-      saveState(state);
-      const opt = card.querySelector(`.slot-profile-select option[value="${profile.id}"]`);
-      if (opt) opt.textContent = `${profile.name} (${profile.favorites.length}★)`;
-      renderProfilesSidebar();
-    });
-    nameInput.addEventListener('blur', () => {
-      persistAndRender();
-    });
-
     card.querySelector('.slot-profile-select').addEventListener('change', (e) => {
       updateSlotProfile(slot.slotIndex, e.target.value);
-    });
-
-    card.querySelector('.slot-pin-select').addEventListener('change', (e) => {
-      const heroId = e.target.value;
-      if (!heroId) {
-        slot.locked = false;
-        slot.assignedHeroId = null;
-        slot.assignedRole = null;
-      } else {
-        const chosen = HERO_BY_ID[heroId];
-        if (!chosen) return;
-        slot.enabled = true;
-        slot.assignedHeroId = chosen.id;
-        slot.assignedRole = chosen.roles[0];
-        slot.locked = true;
-      }
-      showBanner(null);
-      persistAndRender();
-    });
-
-    card.querySelector('.slot-pinned-role-select')?.addEventListener('change', (e) => {
-      slot.assignedRole = e.target.value;
-      showBanner(null);
-      persistAndRender();
-    });
-
-    card.querySelector('.slot-fav-checkbox').addEventListener('change', (e) => {
-      toggleSlotFavoritesOnly(slot.slotIndex, e.target.checked);
     });
 
     card.querySelector('[data-action="lock"]').addEventListener('click', () => {
@@ -632,16 +584,8 @@ function renderSquadGrid() {
       persistAndRender();
     });
 
-    card.querySelector('[data-action="toggle-enabled"]').addEventListener('click', () => {
-      slot.enabled = !slot.enabled;
-      if (!slot.enabled) slot.locked = false;
-      persistAndRender();
-    });
-
-    card.querySelector('[data-action="edit-favs"]').addEventListener('click', () => {
-      if (slot.profileId) state.selectedProfileId = slot.profileId;
-      saveState(state);
-      setTab('profiles');
+    card.querySelector('[data-action="edit-slot"]').addEventListener('click', () => {
+      openSlotEditModal(slot.slotIndex);
     });
 
     card.querySelector('[data-action="reroll-one"]').addEventListener('click', () => {
@@ -650,6 +594,107 @@ function renderSquadGrid() {
 
     squadGrid.appendChild(card);
   }
+}
+
+function renderSlotEditModal() {
+  if (!slotEditModal) return;
+  if (editingSlotIndex === null || !state.slots[editingSlotIndex]) {
+    slotEditModal.classList.add('hidden');
+    return;
+  }
+
+  const slot = state.slots[editingSlotIndex];
+  const profilesById = getProfilesById();
+  const profile = profilesById[slot.profileId] || null;
+  const hero = slot.assignedHeroId ? HERO_BY_ID[slot.assignedHeroId] : null;
+  const isPinned = Boolean(slot.locked && hero);
+  const displayRole = hero ? slot.assignedRole || hero.roles[0] : null;
+  const poolInfo = getEligibleHeroes(slot, profilesById);
+  const favCount = profile ? profile.favorites.length : 0;
+
+  slotEditModal.classList.remove('hidden');
+
+  if (modalSlotBadge) {
+    modalSlotBadge.textContent = `P${slot.slotIndex + 1}`;
+    modalSlotBadge.style.background = profile ? profile.color : '#64748b';
+  }
+  if (modalSlotTitle) {
+    modalSlotTitle.textContent = `Edit Slot ${slot.slotIndex + 1}`;
+  }
+
+  if (modalSlotNameInput && document.activeElement !== modalSlotNameInput) {
+    modalSlotNameInput.value = profile ? profile.name : `Player ${slot.slotIndex + 1}`;
+    modalSlotNameInput.disabled = !profile;
+  }
+
+  if (modalSlotProfileSelect) {
+    modalSlotProfileSelect.innerHTML = state.profiles
+      .map(
+        (p) =>
+          `<option value="${p.id}" ${p.id === slot.profileId ? 'selected' : ''}>${escapeHtml(p.name)} (${p.favorites.length}★)</option>`
+      )
+      .join('');
+  }
+
+  if (modalSlotPinSelect) {
+    modalSlotPinSelect.disabled = !slot.enabled;
+    modalSlotPinSelect.innerHTML = buildPinHeroOptionsHtml(isPinned ? hero.id : '');
+  }
+
+  if (modalSlotPinnedRoleWrap && modalSlotPinnedRoleSelect) {
+    if (isPinned && hero && hero.roles.length > 1) {
+      modalSlotPinnedRoleWrap.classList.remove('hidden');
+      modalSlotPinnedRoleSelect.innerHTML = hero.roles
+        .map(
+          (r) =>
+            `<option value="${escapeHtml(r)}" ${r === displayRole ? 'selected' : ''}>${escapeHtml(r)}</option>`
+        )
+        .join('');
+    } else {
+      modalSlotPinnedRoleWrap.classList.add('hidden');
+      modalSlotPinnedRoleSelect.innerHTML = '';
+    }
+  }
+
+  if (modalSlotFavOnlyCheckbox && modalSlotFavLabel) {
+    modalSlotFavOnlyCheckbox.checked = Boolean(slot.favoritesOnly);
+    modalSlotFavOnlyCheckbox.disabled = isPinned;
+    modalSlotFavLabel.classList.toggle('checkbox-label--disabled', isPinned);
+  }
+
+  if (modalSlotPoolPill) {
+    if (!slot.enabled) {
+      modalSlotPoolPill.textContent = 'Slot Benched';
+      modalSlotPoolPill.className = 'pool-pill';
+    } else if (isPinned) {
+      modalSlotPoolPill.textContent = `Pinned: ${hero.name}`;
+      modalSlotPoolPill.className = 'pool-pill pool-pill--pinned';
+    } else if (slot.favoritesOnly) {
+      modalSlotPoolPill.textContent = favCount > 0 ? `${favCount} favorite${favCount === 1 ? '' : 's'}` : '0 favorites!';
+      modalSlotPoolPill.className = `pool-pill ${poolInfo.error ? 'pool-pill--warn' : ''}`;
+    } else {
+      modalSlotPoolPill.textContent = `All ${HEROES.length} heroes`;
+      modalSlotPoolPill.className = 'pool-pill';
+    }
+  }
+
+  if (modalSlotEnabledBtn) {
+    modalSlotEnabledBtn.textContent = slot.enabled ? '✓ Active in Squad' : '⏸ Benched (Click to Activate)';
+    modalSlotEnabledBtn.classList.toggle('btn--active-mode', slot.enabled);
+  }
+}
+
+function openSlotEditModal(slotIndex) {
+  if (!state.slots[slotIndex]) return;
+  editingSlotIndex = slotIndex;
+  renderSlotEditModal();
+  modalSlotPinSelect?.focus();
+}
+
+function closeSlotEditModal() {
+  if (editingSlotIndex === null) return;
+  editingSlotIndex = null;
+  renderSlotEditModal();
 }
 
 function formatHistoryBadge(item) {
@@ -857,6 +902,7 @@ function render() {
   renderControls();
   renderRoleSummary();
   renderSquadGrid();
+  renderSlotEditModal();
   renderHistory();
   renderProfilesSidebar();
   renderProfileEditor();
@@ -1113,9 +1159,98 @@ resetAllBtn.addEventListener('click', () => {
   showToast('Reset to default 6 profiles.');
 });
 
-// Keyboard shortcut: press R to roll when on squad tab and not typing
+// Slot Edit Modal Event Listeners
+slotEditCloseBtn?.addEventListener('click', closeSlotEditModal);
+slotEditDoneBtn?.addEventListener('click', closeSlotEditModal);
+slotEditModal?.addEventListener('click', (e) => {
+  if (e.target === slotEditModal) closeSlotEditModal();
+});
+
+modalSlotNameInput?.addEventListener('input', (e) => {
+  if (editingSlotIndex === null) return;
+  const slot = state.slots[editingSlotIndex];
+  const prof = slot ? getProfilesById()[slot.profileId] : null;
+  if (!prof) return;
+  prof.name = e.target.value.slice(0, 32) || `Player ${slot.slotIndex + 1}`;
+  saveState(state);
+  renderSquadGrid();
+  renderProfilesSidebar();
+  renderHeroCodexView();
+  if (modalSlotProfileSelect) {
+    const opt = modalSlotProfileSelect.querySelector(`option[value="${prof.id}"]`);
+    if (opt) opt.textContent = `${prof.name} (${prof.favorites.length}★)`;
+  }
+});
+
+modalSlotNameInput?.addEventListener('blur', () => {
+  if (editingSlotIndex !== null) persistAndRender();
+});
+
+modalSlotProfileSelect?.addEventListener('change', (e) => {
+  if (editingSlotIndex === null) return;
+  updateSlotProfile(editingSlotIndex, e.target.value);
+});
+
+modalSlotPinSelect?.addEventListener('change', (e) => {
+  if (editingSlotIndex === null) return;
+  const slot = state.slots[editingSlotIndex];
+  if (!slot) return;
+  const heroId = e.target.value;
+  if (!heroId) {
+    slot.locked = false;
+    slot.assignedHeroId = null;
+    slot.assignedRole = null;
+  } else {
+    const chosen = HERO_BY_ID[heroId];
+    if (!chosen) return;
+    slot.enabled = true;
+    slot.assignedHeroId = chosen.id;
+    slot.assignedRole = chosen.roles[0];
+    slot.locked = true;
+  }
+  showBanner(null);
+  persistAndRender();
+});
+
+modalSlotPinnedRoleSelect?.addEventListener('change', (e) => {
+  if (editingSlotIndex === null) return;
+  const slot = state.slots[editingSlotIndex];
+  if (!slot) return;
+  slot.assignedRole = e.target.value;
+  showBanner(null);
+  persistAndRender();
+});
+
+modalSlotFavOnlyCheckbox?.addEventListener('change', (e) => {
+  if (editingSlotIndex === null) return;
+  toggleSlotFavoritesOnly(editingSlotIndex, e.target.checked);
+});
+
+modalSlotEnabledBtn?.addEventListener('click', () => {
+  if (editingSlotIndex === null) return;
+  const slot = state.slots[editingSlotIndex];
+  if (!slot) return;
+  slot.enabled = !slot.enabled;
+  if (!slot.enabled) slot.locked = false;
+  persistAndRender();
+});
+
+modalSlotEditFavsBtn?.addEventListener('click', () => {
+  if (editingSlotIndex === null) return;
+  const slot = state.slots[editingSlotIndex];
+  if (slot?.profileId) state.selectedProfileId = slot.profileId;
+  closeSlotEditModal();
+  saveState(state);
+  setTab('profiles');
+});
+
+// Keyboard shortcut: Escape closes slot editor; press R to roll when on squad tab and not typing
 document.addEventListener('keydown', (e) => {
-  if (activeTab !== 'squad') return;
+  if (e.key === 'Escape' && editingSlotIndex !== null) {
+    closeSlotEditModal();
+    return;
+  }
+  if (activeTab !== 'squad' || editingSlotIndex !== null) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {

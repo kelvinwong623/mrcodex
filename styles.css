@@ -2926,8 +2926,8 @@ select:focus-visible {
    ============================================================================ */
 .hero-emblem,
 .codex-hero-emblem,
-.codex-scroller-avatar,
 .codex-detail-emblem,
+.teamup-partner-avatar,
 .draft-slot__badge,
 .chain-emblem,
 .hero-pick-avatar,
@@ -4643,5 +4643,685 @@ select:focus-visible {
 
   .inspector-meta-stats {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================================
+   Squad Roller Portrait-First Redesign & Edit Slot Pop-Up Modal
+   ============================================================================ */
+.slot-card {
+  gap: 12px;
+}
+
+.slot-profile-select--header {
+  background: rgba(9, 13, 22, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  color: var(--text-primary);
+  font-weight: 800;
+  font-size: 0.9rem;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.slot-profile-select--header:hover,
+.slot-profile-select--header:focus {
+  border-color: rgba(250, 204, 21, 0.65);
+  background: rgba(15, 23, 42, 0.9);
+  outline: none;
+}
+
+.slot-edit-btn {
+  padding: 5px 9px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.slot-card__portrait-stage {
+  position: relative;
+  min-height: 210px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background:
+    radial-gradient(circle at 50% 42%, var(--role-bg, rgba(56, 189, 248, 0.12)) 0%, rgba(9, 13, 22, 0.85) 72%);
+  padding: 18px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.slot-stage-badges {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  right: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.slot-stage-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text-secondary);
+}
+
+.slot-stage-chip--pin {
+  font-size: 0.68rem;
+}
+
+.slot-stage-chip--fav {
+  margin-left: auto;
+  color: var(--gold-bright);
+  border-color: var(--gold-border);
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.slot-stage-chip--warn {
+  margin-left: auto;
+  color: #fda4af;
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.slot-stage-chip--muted {
+  color: var(--text-muted);
+}
+
+.slot-portrait-focus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hero-emblem--lg {
+  width: 124px;
+  height: 124px;
+  border-radius: 18px;
+  border: 2.5px solid;
+  font-size: 2rem;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), 0 0 24px -8px var(--role-accent, rgba(56, 189, 248, 0.45));
+}
+
+.hero-result-info--centered {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hero-result-name--lg {
+  font-size: 1.18rem;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+}
+
+.hero-result-meta--centered {
+  margin-top: 5px;
+  justify-content: center;
+}
+
+.hero-empty--lg {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hero-empty__icon--lg {
+  width: 96px;
+  height: 96px;
+  border-radius: 18px;
+  font-size: 2.1rem;
+}
+
+.slot-card__footer--single {
+  justify-content: stretch;
+}
+
+.slot-reroll-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+/* Modal Pop-Up */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(3, 7, 18, 0.78);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-backdrop.hidden {
+  display: none;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 520px;
+  background: linear-gradient(165deg, rgba(22, 34, 58, 0.98), rgba(10, 16, 30, 0.99));
+  border: 1px solid var(--border-bright);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 20px;
+}
+
+.modal-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.modal-card__title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.modal-card__subtitle {
+  margin: 2px 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.modal-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.modal-toggle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(9, 13, 22, 0.6);
+  border: 1px solid var(--border-subtle);
+}
+
+.modal-status-btn {
+  margin-left: auto;
+}
+
+.modal-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* ============================================================================
+   Hero Info Overhaul (KPI Grid, Form Switcher, Rich Team-Ups, Ability Cards)
+   ============================================================================ */
+.codex-nav-steppers {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.codex-detail-emblem--lg {
+  width: 74px;
+  height: 74px;
+  border-radius: 16px;
+  border: 2.5px solid;
+  font-size: 1.45rem;
+}
+
+.codex-variant-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: rgba(9, 13, 22, 0.55);
+  border: 1px solid var(--border-subtle);
+}
+
+.codex-variant-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.codex-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.codex-kpi-tile {
+  padding: 9px 11px;
+  border-radius: var(--radius-md);
+  background: rgba(9, 13, 22, 0.68);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.codex-kpi-tile--wide {
+  grid-column: span 4;
+}
+
+.codex-kpi-tile__label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.codex-kpi-tile__val {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.kpi-tile--heal .codex-kpi-tile__val {
+  color: var(--strategist);
+}
+
+.kpi-tile--vanguard .codex-kpi-tile__val {
+  color: var(--vanguard);
+}
+
+.kpi-tile--gold .codex-kpi-tile__val {
+  color: var(--gold-bright);
+}
+
+.kpi-tile--dmg .codex-kpi-tile__val {
+  color: var(--duelist);
+}
+
+.kpi-tile--muted .codex-kpi-tile__val {
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+/* Rich Team-Ups */
+.teamup-rich-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.teamup-rich-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--gold-border);
+  background: linear-gradient(155deg, rgba(250, 204, 21, 0.07), rgba(9, 13, 22, 0.85));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.teamup-rich-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.teamup-rich-card__title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.teamup-emblem-icon,
+.codex-skill-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  padding: 4px;
+}
+
+.teamup-emblem-icon {
+  border-color: var(--gold-border);
+}
+
+.codex-skill-icon__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.codex-skill-icon__fallback {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.teamup-rich-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.teamup-rich-card__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 900;
+  color: var(--gold-bright);
+}
+
+.teamup-partners-row {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.teamup-with-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.teamup-partner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--hero-border, rgba(148, 163, 184, 0.35));
+  background: rgba(9, 13, 22, 0.86);
+  color: var(--text-primary);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.14s ease;
+}
+
+.teamup-partner-chip:hover {
+  transform: translateY(-1px);
+  border-color: var(--gold-bright);
+}
+
+.teamup-partner-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid var(--hero-border, rgba(148, 163, 184, 0.45));
+  font-size: 0.65rem;
+  font-weight: 900;
+}
+
+.teamup-partner-chip__tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  color: var(--gold-bright);
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+}
+
+.teamup-role-pill--anchor {
+  border: 1px solid var(--gold-border);
+  color: var(--gold-bright);
+}
+
+.teamup-rich-card__desc {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.teamup-desc-line {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.teamup-effect-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 0.71rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--vanguard);
+}
+
+.teamup-effect-tag--enhanced {
+  background: rgba(250, 204, 21, 0.16);
+  color: var(--gold-bright);
+}
+
+.teamup-tier-stats {
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.teamup-tier-stats__label {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.teamup-tier-stats--enhanced .teamup-tier-stats__label {
+  color: var(--gold-bright);
+}
+
+/* Structured Stat Grids (Team-Ups & Abilities) */
+.codex-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 7px;
+}
+
+.codex-metric-tile {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.codex-metric-tile__label {
+  font-size: 0.67rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.codex-metric-tile__val {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.metric-tile--dmg {
+  border-color: rgba(251, 113, 133, 0.34);
+  background: rgba(251, 113, 133, 0.08);
+}
+
+.metric-tile--dmg .codex-metric-tile__val {
+  color: #fecdd3;
+}
+
+.metric-tile--heal {
+  border-color: rgba(52, 211, 153, 0.34);
+  background: rgba(52, 211, 153, 0.08);
+}
+
+.metric-tile--heal .codex-metric-tile__val {
+  color: #a7f3d0;
+}
+
+.metric-tile--shield {
+  border-color: rgba(56, 189, 248, 0.34);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.metric-tile--shield .codex-metric-tile__val {
+  color: #bae6fd;
+}
+
+.metric-tile--cd {
+  border-color: rgba(250, 204, 21, 0.3);
+  background: rgba(250, 204, 21, 0.06);
+}
+
+.metric-tile--cd .codex-metric-tile__val {
+  color: #fef08a;
+}
+
+/* Organized Ability Groups & Cards */
+.abilities-groups-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ability-group {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ability-group-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--vanguard);
+}
+
+.ability-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ability-panel-card {
+  padding: 13px;
+  border-radius: var(--radius-md);
+  background: rgba(9, 13, 22, 0.74);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ability-panel-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.ability-panel-card__title-col {
+  flex: 1;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ability-panel-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ability-panel-card__desc {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ability-clip-link {
+  margin-left: auto;
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+@media (max-width: 720px) {
+  .codex-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .codex-kpi-tile--wide {
+    grid-column: span 2;
+  }
+
+  .modal-field-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .modal-status-btn {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .hero-emblem--lg {
+    width: 108px;
+    height: 108px;
   }
 }
