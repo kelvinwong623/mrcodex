@@ -1,4 +1,5 @@
 import { HEROES, HERO_BY_ID, ROLES, ROLE_META } from '../data/heroes.js';
+import { MAP_MODES, COMPETITIVE_MAPS, MAP_BY_ID, getMapMeta } from '../data/maps.js';
 import {
   OFFICIAL_META_INFO,
   OFFICIAL_RANK_TIERS,
@@ -39,6 +40,7 @@ const VALID_RANK_KEYS = new Set(OFFICIAL_RANK_TIERS.map((r) => r.key));
 let draftState = {
   platform: initialPrefs.platform === 'console' ? 'console' : 'pc',
   rank: VALID_RANK_KEYS.has(initialPrefs.rank) ? initialPrefs.rank : 'all',
+  mapId: getMapMeta(initialPrefs.mapId) ? initialPrefs.mapId : 'all',
   favoriteHeroIds: initialPrefs.favoriteHeroIds || [],
   favPickerOpen: false,
   favSearch: '',
@@ -67,6 +69,8 @@ function getDomRefs() {
     platformPcBtn: document.getElementById('ranked-platform-pc-btn'),
     platformConsoleBtn: document.getElementById('ranked-platform-console-btn'),
     tierSelect: document.getElementById('ranked-tier-select'),
+    mapSelect: document.getElementById('ranked-map-select'),
+    mapBrief: document.getElementById('ranked-map-brief'),
     metaSourceLink: document.getElementById('ranked-meta-source-link'),
     toggleFavPickerBtn: document.getElementById('ranked-toggle-fav-picker-btn'),
     importProfileSelect: document.getElementById('ranked-import-profile-select'),
@@ -129,10 +133,12 @@ function persistPrefs() {
   const saved = saveDraftPrefs({
     platform: draftState.platform,
     rank: draftState.rank,
+    mapId: draftState.mapId,
     favoriteHeroIds: draftState.favoriteHeroIds
   });
   draftState.platform = saved.platform;
   draftState.rank = VALID_RANK_KEYS.has(saved.rank) ? saved.rank : 'all';
+  draftState.mapId = getMapMeta(saved.mapId) ? saved.mapId : 'all';
   draftState.favoriteHeroIds = saved.favoriteHeroIds;
 }
 
@@ -207,6 +213,26 @@ function populateTierSelect() {
   dom.tierSelect.value = draftState.rank;
 }
 
+function populateMapSelect() {
+  if (!dom?.mapSelect) return;
+  const groupsHtml = MAP_MODES.map((mode) => {
+    const modeMaps = COMPETITIVE_MAPS.filter((m) => m.mode === mode);
+    if (modeMaps.length === 0) return '';
+    return `
+      <optgroup label="${escapeHtml(mode)} (${modeMaps.length})">
+        ${modeMaps
+          .map(
+            (m) =>
+              `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} — ${escapeHtml(m.region)}</option>`
+          )
+          .join('')}
+      </optgroup>
+    `;
+  }).join('');
+  dom.mapSelect.innerHTML = `<option value="all">Any Map (Global Meta)</option>${groupsHtml}`;
+  dom.mapSelect.value = draftState.mapId;
+}
+
 function renderMetaBar() {
   const isConsole = draftState.platform === 'console';
   if (dom.platformPcBtn) {
@@ -221,10 +247,106 @@ function renderMetaBar() {
     if (dom.tierSelect.options.length === 0) populateTierSelect();
     dom.tierSelect.value = draftState.rank;
   }
+  if (dom.mapSelect) {
+    if (dom.mapSelect.options.length === 0) populateMapSelect();
+    dom.mapSelect.value = draftState.mapId;
+  }
   if (dom.metaSourceLink) {
     dom.metaSourceLink.href = OFFICIAL_META_INFO.sourceUrl;
     dom.metaSourceLink.textContent = `Official NetEase Hero Hot List • ${OFFICIAL_META_INFO.dataPeriod} ↗`;
   }
+}
+
+function renderMapBrief() {
+  if (!dom?.mapBrief) return;
+  const mapMeta = getMapMeta(draftState.mapId);
+  if (!mapMeta) {
+    dom.mapBrief.classList.add('hidden');
+    dom.mapBrief.innerHTML = '';
+    return;
+  }
+
+  dom.mapBrief.classList.remove('hidden');
+  const bannedSet = new Set(draftState.bannedIds);
+  const allySet = new Set(draftState.allyIds);
+
+  const specialistChips = (mapMeta.strongHeroes || [])
+    .map((hid) => HERO_BY_ID[hid])
+    .filter(Boolean)
+    .map((hero) => {
+      const meta = ROLE_META[hero.role] || ROLE_META['Multi-Role'];
+      const isAlly = allySet.has(hero.id);
+      const isBanned = bannedSet.has(hero.id);
+      return `
+        <button
+          type="button"
+          class="map-specialist-chip ${isAlly ? 'map-specialist-chip--ally' : ''} ${isBanned ? 'map-specialist-chip--banned' : ''}"
+          data-map-pick="${escapeHtml(hero.id)}"
+          style="--hero-border:${meta.border}"
+          title="Click to inspect or draft ${escapeHtml(hero.name)} (${escapeHtml(hero.role)}) on ${escapeHtml(mapMeta.name)}"
+        >
+          ${renderHeroPortraitHtml(hero, meta, 'teamup-partner-avatar')}
+          <span>${escapeHtml(hero.name)}</span>
+          ${isAlly ? '✓' : isBanned ? '🚫' : ''}
+        </button>
+      `;
+    })
+    .join('');
+
+  dom.mapBrief.innerHTML = `
+    <div class="ranked-map-brief__layout">
+      <div class="ranked-map-brief__art-wrap">
+        <img
+          src="${escapeHtml(mapMeta.image)}"
+          alt="${escapeHtml(mapMeta.name)} map preview"
+          class="ranked-map-brief__art"
+          onerror="this.style.display='none'"
+        />
+        <span class="map-mode-badge map-mode-badge--${escapeHtml(mapMeta.mode.toLowerCase())}">${escapeHtml(mapMeta.mode)}</span>
+      </div>
+
+      <div class="ranked-map-brief__body">
+        <div class="ranked-map-brief__top">
+          <div>
+            <div class="ranked-map-brief__title-row">
+              <h3 class="ranked-map-brief__title">🗺 ${escapeHtml(mapMeta.name)}</h3>
+              <span class="ranked-map-brief__region">${escapeHtml(mapMeta.region)}</span>
+            </div>
+            <p class="ranked-map-brief__tip">${escapeHtml(mapMeta.draftTip)}</p>
+          </div>
+          <button type="button" id="ranked-clear-map-btn" class="btn btn--subtle btn--xs">Reset Map</button>
+        </div>
+
+        <div class="ranked-map-brief__tags">
+          <span class="control-label">Favored Comps:</span>
+          ${mapMeta.favoredArchetypes.map((a) => `<span class="archetype-pill archetype-pill--map">${escapeHtml(a)}</span>`).join('')}
+          ${(mapMeta.disfavoredArchetypes || []).map((a) => `<span class="radar-signal radar-signal--warn">⚠ Tough for ${escapeHtml(a)}</span>`).join('')}
+        </div>
+
+        <div class="ranked-map-brief__specialists">
+          <span class="control-label">Top Specialists:</span>
+          <div class="ranked-map-brief__chips">${specialistChips}</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  dom.mapBrief.querySelector('#ranked-clear-map-btn')?.addEventListener('click', () => {
+    draftState.mapId = 'all';
+    persistPrefs();
+    renderRankedDraftView();
+  });
+
+  dom.mapBrief.querySelectorAll('[data-map-pick]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const heroId = btn.dataset.mapPick;
+      draftState.inspectedHeroId = heroId;
+      if (draftState.clickMode === 'ally') addAllyPick(heroId);
+      else if (draftState.clickMode === 'enemy') addEnemyPick(heroId);
+      else if (draftState.clickMode === 'ban') addBan(heroId);
+      else renderRankedDraftView();
+    });
+  });
 }
 
 function renderFavoritesBar() {
@@ -383,9 +505,11 @@ function renderBoardSummary() {
 
   const allySet = new Set(draftState.allyIds);
   const activeTUs = NORMALIZED_TEAM_UPS.filter((tu) => isTeamUpActiveForSet(tu, allySet));
+  const activeMap = getMapMeta(draftState.mapId);
 
   dom.boardSummary.innerHTML = `
     <span class="summary-pill summary-pill--meta">${escapeHtml(getPlatformLabel())} · ${escapeHtml(getRankLabel())}</span>
+    ${activeMap ? `<span class="summary-pill summary-pill--map">🗺 ${escapeHtml(activeMap.name)} (${escapeHtml(activeMap.mode)})</span>` : ''}
     <span class="summary-pill">Your Draft: <strong>${draftState.allyIds.length}/6</strong></span>
     <span class="summary-pill summary-pill--vanguard">Vanguard: <strong>${roleCounts.Vanguard}</strong></span>
     <span class="summary-pill summary-pill--duelist">Duelist: <strong>${roleCounts.Duelist}</strong></span>
@@ -512,6 +636,7 @@ function renderActiveTeamUpsBar() {
 
 function getSmartBanReasonClass(reason) {
   if (reason.startsWith('Counters ')) return 'reason-chip--counter';
+  if (reason.startsWith('🗺') || reason.startsWith('📍')) return 'reason-chip--map';
   if (reason.includes('Team-Up') || reason.includes('Enemy Draft')) return 'reason-chip--teamup';
   if (reason.includes('Ban Rate')) return 'reason-chip--ban';
   if (reason.includes('Tier') || reason.includes('High WR')) return 'reason-chip--meta';
@@ -522,13 +647,15 @@ function getSmartBanReasonClass(reason) {
 function renderSmartBansPanel() {
   if (!dom.smartBansList) return;
 
+  const activeMap = getMapMeta(draftState.mapId);
   const smartBans = computeSmartBans({
     favoriteHeroIds: draftState.favoriteHeroIds,
     allyIds: draftState.allyIds,
     enemyIds: draftState.enemyIds,
     bannedIds: draftState.bannedIds,
     platform: draftState.platform,
-    rank: draftState.rank
+    rank: draftState.rank,
+    mapId: draftState.mapId
   });
 
   const protectedItems = smartBans.filter((item) => item.isProtected);
@@ -543,10 +670,11 @@ function renderSmartBansPanel() {
 
   if (dom.smartBansSubtitle) {
     const protectedCount = new Set([...draftState.favoriteHeroIds, ...draftState.allyIds]).size;
+    const mapSuffix = activeMap ? ` • ${activeMap.name} weighted` : '';
     dom.smartBansSubtitle.textContent =
       protectedCount > 0
-        ? `Shielding ${protectedCount} comfort/ally pick(s) • Top ${getRankLabel()} (${getPlatformLabel()}) threats`
-        : `Top ${getRankLabel()} (${getPlatformLabel()}) meta & enemy synergy ban targets`;
+        ? `Shielding ${protectedCount} comfort/ally pick(s) • Top ${getRankLabel()} (${getPlatformLabel()})${mapSuffix} threats`
+        : `Top ${getRankLabel()} (${getPlatformLabel()})${mapSuffix} meta & enemy synergy ban targets`;
   }
 
   if (dom.applyTopBansBtn) {
@@ -642,7 +770,8 @@ function renderMatchupRadar() {
     bannedIds: draftState.bannedIds,
     favoriteHeroIds: draftState.favoriteHeroIds,
     platform: draftState.platform,
-    rank: draftState.rank
+    rank: draftState.rank,
+    mapId: draftState.mapId
   });
 
   if (!dom.matchupRadar) return analysis;
@@ -654,6 +783,7 @@ function renderMatchupRadar() {
     matchingOfficialLineup,
     topOfficialLineups,
     biggestThreats,
+    mapFitSummary,
     matchupVerdict
   } = analysis;
 
@@ -774,9 +904,11 @@ function renderMatchupRadar() {
         </div>
         <div class="radar-metric-sub">
           ${
-            draftState.enemyIds.length > 0
-              ? `Enemy Identity: ${escapeHtml(enemyIdentity.label)}`
-              : 'Enemy Identity: Waiting on Enemy Picks'
+            mapFitSummary
+              ? `Map: <strong>${escapeHtml(mapFitSummary.mapMeta.name)}</strong> · ${escapeHtml(mapFitSummary.statusLabel)}`
+              : draftState.enemyIds.length > 0
+                ? `Enemy Identity: ${escapeHtml(enemyIdentity.label)}`
+                : 'Enemy Identity: Waiting on Enemy Picks'
           }
         </div>
       </div>
@@ -1104,6 +1236,23 @@ function renderInspector() {
           .join('')
       : '<div class="empty-muted">No unbanned chain synergy partners found.</div>';
 
+  const activeMap = getMapMeta(draftState.mapId);
+  const mapSpecialistHtml = activeMap
+    ? (() => {
+        const isSpec = activeMap.strongHeroes.includes(hero.id);
+        const favored = syn.archetypes.filter((a) => activeMap.favoredArchetypes.includes(a));
+        const disfavored = syn.archetypes.filter((a) => (activeMap.disfavoredArchetypes || []).includes(a));
+        const label = isSpec
+          ? `📍 Premier Specialist on ${activeMap.name} (${activeMap.mode})`
+          : favored.length > 0
+            ? `🗺 Fits ${activeMap.name} (${favored.join(' / ')})`
+            : disfavored.length > 0
+              ? `⚠ Challenged on ${activeMap.name} (${disfavored.join(' / ')})`
+              : `🗺 Neutral fit on ${activeMap.name}`;
+        return `<div class="inspector-map-fit ${isSpec ? 'inspector-map-fit--good' : disfavored.length > 0 && favored.length === 0 ? 'inspector-map-fit--warn' : ''}">${escapeHtml(label)}</div>`;
+      })()
+    : '';
+
   dom.inspectorPanel.innerHTML = `
     <div class="inspector-head">
       <div class="inspector-identity">
@@ -1140,6 +1289,8 @@ function renderInspector() {
     </div>
 
     ${officialMetaHtml}
+
+    ${mapSpecialistHtml}
 
     ${syn.summary ? `<p class="inspector-summary">${escapeHtml(syn.summary)}</p>` : ''}
 
@@ -1234,7 +1385,8 @@ function renderRecommendations() {
     bannedIds: draftState.bannedIds,
     favoriteHeroIds: draftState.favoriteHeroIds,
     platform: draftState.platform,
-    rank: draftState.rank
+    rank: draftState.rank,
+    mapId: draftState.mapId
   }).slice(0, 10);
 
   if (candidates.length === 0) {
@@ -1389,6 +1541,8 @@ function renderMetaExplorer(matchingLineupComp = null) {
     const allySet = new Set(draftState.allyIds);
     const enemySet = new Set(draftState.enemyIds);
     const bannedSet = new Set(draftState.bannedIds);
+    const activeMap = getMapMeta(draftState.mapId);
+    const mapStrongSet = new Set(activeMap?.strongHeroes || []);
 
     dom.metaContent.innerHTML = `
       <div class="meta-heroes-list">
@@ -1423,6 +1577,7 @@ function renderMetaExplorer(matchingLineupComp = null) {
                       <div class="meta-hero-row__badges">
                         <span class="role-tag role-tag--xs" style="color:${meta.color}; border-color:${meta.border}; background:${meta.bg}">${escapeHtml(hero.role)}</span>
                         ${row.pending ? formatTierBadgeHtml(null, 'tier-badge--xs') : formatTierBadgeHtml(row.tier, 'tier-badge--xs')}
+                        ${mapStrongSet.has(hero.id) ? '<span class="map-fit-pill">📍 Map Fit</span>' : ''}
                       </div>
                     </div>
                   </button>
@@ -1572,9 +1727,11 @@ export function initRankedDraftView(options = {}) {
   const loaded = loadDraftPrefs();
   draftState.platform = loaded.platform === 'console' ? 'console' : 'pc';
   draftState.rank = VALID_RANK_KEYS.has(loaded.rank) ? loaded.rank : 'all';
+  draftState.mapId = getMapMeta(loaded.mapId) ? loaded.mapId : 'all';
   draftState.favoriteHeroIds = loaded.favoriteHeroIds || [];
 
   populateTierSelect();
+  populateMapSelect();
 
   dom.platformPcBtn?.addEventListener('click', () => {
     draftState.platform = 'pc';
@@ -1590,6 +1747,12 @@ export function initRankedDraftView(options = {}) {
 
   dom.tierSelect?.addEventListener('change', (e) => {
     draftState.rank = VALID_RANK_KEYS.has(e.target.value) ? e.target.value : 'all';
+    persistPrefs();
+    renderRankedDraftView();
+  });
+
+  dom.mapSelect?.addEventListener('change', (e) => {
+    draftState.mapId = getMapMeta(e.target.value) ? e.target.value : 'all';
     persistPrefs();
     renderRankedDraftView();
   });
@@ -1639,7 +1802,8 @@ export function initRankedDraftView(options = {}) {
       enemyIds: draftState.enemyIds,
       bannedIds: draftState.bannedIds,
       platform: draftState.platform,
-      rank: draftState.rank
+      rank: draftState.rank,
+      mapId: draftState.mapId
     }).filter((item) => !item.isProtected && !item.alreadyBanned);
 
     let applied = 0;
@@ -1692,6 +1856,7 @@ export function initRankedDraftView(options = {}) {
 export function renderRankedDraftView() {
   if (!dom) dom = getDomRefs();
   renderMetaBar();
+  renderMapBrief();
   renderFavoritesBar();
   renderBoardSummary();
   renderBansBoard();

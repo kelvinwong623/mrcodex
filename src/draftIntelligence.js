@@ -1,4 +1,5 @@
 import { HEROES, HERO_BY_ID } from '../data/heroes.js';
+import { getMapMeta, MAP_BY_ID } from '../data/maps.js';
 import { getOfficialHeroStat, getOfficialLineups } from '../data/officialMetaStats.js';
 import {
   NORMALIZED_TEAM_UPS,
@@ -49,27 +50,33 @@ function normalizeRank(rank) {
   return typeof rank === 'string' && rank.trim() ? rank.trim() : 'all';
 }
 
+function normalizeMapId(mapId) {
+  const clean = typeof mapId === 'string' ? mapId.trim().toLowerCase() : 'all';
+  return clean !== 'all' && MAP_BY_ID[clean] ? clean : 'all';
+}
+
 function sanitizeDraftPrefs(raw) {
   return {
     platform: normalizePlatform(raw?.platform),
     rank: normalizeRank(raw?.rank),
+    mapId: normalizeMapId(raw?.mapId),
     favoriteHeroIds: toValidHeroIds(raw?.favoriteHeroIds)
   };
 }
 
 /**
- * Loads persisted ranked draft preferences (platform, rank tier, and comfort hero pool).
+ * Loads persisted ranked draft preferences (platform, rank tier, map, and comfort hero pool).
  */
 export function loadDraftPrefs() {
   try {
     if (typeof localStorage === 'undefined') {
-      return { platform: 'pc', rank: 'all', favoriteHeroIds: [] };
+      return { platform: 'pc', rank: 'all', mapId: 'all', favoriteHeroIds: [] };
     }
     const raw = localStorage.getItem(DRAFT_PREFS_STORAGE_KEY);
-    if (!raw) return { platform: 'pc', rank: 'all', favoriteHeroIds: [] };
+    if (!raw) return { platform: 'pc', rank: 'all', mapId: 'all', favoriteHeroIds: [] };
     return sanitizeDraftPrefs(JSON.parse(raw));
   } catch {
-    return { platform: 'pc', rank: 'all', favoriteHeroIds: [] };
+    return { platform: 'pc', rank: 'all', mapId: 'all', favoriteHeroIds: [] };
   }
 }
 
@@ -170,11 +177,76 @@ function findMatchingOfficialLineup(allyIds, roleCounts, sortedLineups) {
   return compatible ? { ...compatible, isExact: false } : null;
 }
 
+function evaluateHeroMapFit(heroId, archetypes, mapMeta) {
+  if (!mapMeta) {
+    return {
+      recBonus: 0,
+      banBonus: 0,
+      recReasons: [],
+      banReason: null,
+      isSpecialist: false,
+      favoredCount: 0,
+      disfavoredOnly: false
+    };
+  }
+
+  const archs = Array.isArray(archetypes) ? archetypes : [];
+  const favoredSet = new Set(mapMeta.favoredArchetypes || []);
+  const disfavoredSet = new Set(mapMeta.disfavoredArchetypes || []);
+  const isSpecialist = Array.isArray(mapMeta.strongHeroes) && mapMeta.strongHeroes.includes(heroId);
+  const isPriorityBan = Array.isArray(mapMeta.priorityBanIds) && mapMeta.priorityBanIds.includes(heroId);
+  const favoredMatches = archs.filter((a) => favoredSet.has(a));
+  const disfavoredMatches = archs.filter((a) => disfavoredSet.has(a));
+  const disfavoredOnly = disfavoredMatches.length > 0 && favoredMatches.length === 0 && !isSpecialist;
+
+  let recBonus = 0;
+  const recReasons = [];
+  if (isSpecialist) {
+    recBonus += 16;
+    recReasons.push({ kind: 'map', text: `📍 Strong on ${mapMeta.name}` });
+  } else if (favoredMatches.length >= 2 || favoredMatches[0] === mapMeta.favoredArchetypes?.[0]) {
+    recBonus += 9;
+    recReasons.push({ kind: 'map', text: `🗺 Fits ${favoredMatches[0]} Map` });
+  } else if (favoredMatches.length === 1) {
+    recBonus += 5;
+    recReasons.push({ kind: 'map', text: `🗺 Fits ${favoredMatches[0]}` });
+  }
+  if (disfavoredOnly) {
+    recBonus -= 9;
+    recReasons.push({ kind: 'warn', text: `⚠ Disfavored on ${mapMeta.name}` });
+  }
+
+  let banBonus = 0;
+  let banReason = null;
+  if (isPriorityBan) {
+    banBonus += 14;
+    banReason = `🗺 Priority Ban on ${mapMeta.name}`;
+  } else if (isSpecialist) {
+    banBonus += 9;
+    banReason = `📍 Strong on ${mapMeta.name}`;
+  } else if (favoredMatches.length >= 2) {
+    banBonus += 5;
+  } else if (disfavoredOnly) {
+    banBonus -= 6;
+  }
+
+  return {
+    recBonus,
+    banBonus,
+    recReasons,
+    banReason,
+    isSpecialist,
+    favoredCount: favoredMatches.length,
+    disfavoredOnly
+  };
+}
+
 /**
  * Ranks all 56 heroes as Smart Ban candidates combining:
  * - Protection of user's favorite pool and drafted allies (-80)
  * - Counter threats against favorites (+34) and allies (+28)
  * - Official rank/platform meta threat (banRate, winRate, pickRate, tier)
+ * - Map terrain / specialist threat bonus
  * - Synergy / Team-Up threat with drafted enemy picks (+10)
  */
 export function computeSmartBans({
@@ -183,10 +255,12 @@ export function computeSmartBans({
   enemyIds = [],
   bannedIds = [],
   platform = 'pc',
-  rank = 'all'
+  rank = 'all',
+  mapId = 'all'
 } = {}) {
   const cleanPlatform = normalizePlatform(platform);
   const cleanRank = normalizeRank(rank);
+  const mapMeta = getMapMeta(normalizeMapId(mapId));
   const validFavorites = toValidHeroIds(favoriteHeroIds);
   const validAllies = toValidHeroIds(allyIds);
   const validEnemies = toValidHeroIds(enemyIds);
@@ -245,6 +319,14 @@ export function computeSmartBans({
       }
     }
 
+    if (mapMeta && !isProtected) {
+      const mapFit = evaluateHeroMapFit(candidate.id, candidateSyn.archetypes, mapMeta);
+      rawScore += mapFit.banBonus;
+      if (mapFit.banReason) {
+        reasons.push(mapFit.banReason);
+      }
+    }
+
     if (validEnemies.length > 0 && !enemySet.has(candidate.id)) {
       const enemyFilteredIds = validEnemies.filter((eid) => eid !== candidate.id);
       const enemyFilteredSet = new Set(enemyFilteredIds);
@@ -298,10 +380,12 @@ export function computeRankAwareRecommendations({
   bannedIds = [],
   favoriteHeroIds = [],
   platform = 'pc',
-  rank = 'all'
+  rank = 'all',
+  mapId = 'all'
 } = {}) {
   const cleanPlatform = normalizePlatform(platform);
   const cleanRank = normalizeRank(rank);
+  const mapMeta = getMapMeta(normalizeMapId(mapId));
   const validAllies = toValidHeroIds(allyIds);
   const validEnemies = toValidHeroIds(enemyIds);
   const validBanned = toValidHeroIds(bannedIds);
@@ -355,12 +439,20 @@ export function computeRankAwareRecommendations({
         reasons.push({ kind: 'role', text: `Fits ${matchedLineup.comp} Meta` });
       }
 
+      const candidateSyn = getHeroSynergy(candidate.id);
+      const mapFit = evaluateHeroMapFit(candidate.id, candidateSyn.archetypes, mapMeta);
+      if (mapMeta) {
+        rawScore += mapFit.recBonus;
+        reasons.push(...mapFit.recReasons);
+      }
+
       return {
         ...evalEntry,
         score: Math.round(rawScore),
         _rawScore: rawScore,
         officialStat,
         isFavoritePick,
+        isMapSpecialist: mapFit.isSpecialist,
         reasons
       };
     })
@@ -381,13 +473,17 @@ function buildMatchupVerdict({
   enemyIdentity,
   activeTeamUps,
   enemyActiveTeamUps,
-  biggestThreats
+  biggestThreats,
+  mapMeta,
+  mapFitSummary
 }) {
   if (validAllies.length === 0 && validEnemies.length === 0) {
     return {
       status: 'neutral',
-      headline: 'Draft Board Empty',
-      summary: 'Select Your Pool or draft Allies and Enemies to evaluate Team-Ups, counters, and official meta fit.',
+      headline: mapMeta ? `Drafting on ${mapMeta.name}` : 'Draft Board Empty',
+      summary: mapMeta
+        ? `${mapMeta.mode} · Favors ${mapMeta.favoredArchetypes.join(' / ')} — draft allies or set Your Pool for map-weighted bans & picks.`
+        : 'Select Your Pool or draft Allies and Enemies to evaluate Team-Ups, counters, and official meta fit.',
       allyAdvantages: [],
       warnings: [],
       allyCounterHits: 0,
@@ -461,10 +557,28 @@ function buildMatchupVerdict({
     }
   }
 
+  let mapEdge = 0;
+  if (mapMeta && mapFitSummary) {
+    if (validAllies.length > 0 && mapFitSummary.allyFitCount >= Math.ceil(validAllies.length / 2)) {
+      allyAdvantages.push(`Squad fits ${mapMeta.name} (${mapMeta.favoredArchetypes.slice(0, 2).join(' / ')})`);
+      mapEdge += 1;
+    }
+    if (mapFitSummary.allyDisfavoredCount >= Math.max(1, Math.floor(validAllies.length / 2))) {
+      warnings.push(
+        `${mapFitSummary.allyDisfavoredCount} ally pick${mapFitSummary.allyDisfavoredCount > 1 ? 's struggle' : ' struggles'} on ${mapMeta.name}`
+      );
+      mapEdge -= 1;
+    }
+    if (validEnemies.length >= 2 && mapFitSummary.enemySpecialistCount > mapFitSummary.allySpecialistCount) {
+      warnings.push(`Enemy drafted ${mapFitSummary.enemySpecialistCount} ${mapMeta.name} specialist(s)`);
+    }
+  }
+
   const edge =
     allyCounterHits * 2 +
     activeTeamUps.length +
-    allyAdvantages.length -
+    allyAdvantages.length +
+    mapEdge -
     enemyCounterHits * 2 -
     warnings.length -
     (enemyActiveTeamUps.length > activeTeamUps.length ? 1 : 0);
@@ -515,10 +629,12 @@ export function analyzeDraftBoard({
   bannedIds = [],
   favoriteHeroIds = [],
   platform = 'pc',
-  rank = 'all'
+  rank = 'all',
+  mapId = 'all'
 } = {}) {
   const cleanPlatform = normalizePlatform(platform);
   const cleanRank = normalizeRank(rank);
+  const mapMeta = getMapMeta(normalizeMapId(mapId));
   const validAllies = toValidHeroIds(allyIds);
   const validEnemies = toValidHeroIds(enemyIds);
   const validBanned = toValidHeroIds(bannedIds);
@@ -588,6 +704,41 @@ export function analyzeDraftBoard({
     .sort((a, b) => b.threatens.length - a.threatens.length || b._enemyWinRate - a._enemyWinRate)
     .map(({ _enemyWinRate, ...item }) => item);
 
+  let mapFitSummary = null;
+  if (mapMeta) {
+    let allyFitCount = 0;
+    let allySpecialistCount = 0;
+    let allyDisfavoredCount = 0;
+    for (const aid of validAllies) {
+      const fit = evaluateHeroMapFit(aid, getHeroSynergy(aid).archetypes, mapMeta);
+      if (fit.isSpecialist) allySpecialistCount += 1;
+      if (fit.isSpecialist || fit.favoredCount > 0) allyFitCount += 1;
+      if (fit.disfavoredOnly) allyDisfavoredCount += 1;
+    }
+
+    let enemySpecialistCount = 0;
+    for (const eid of validEnemies) {
+      const fit = evaluateHeroMapFit(eid, getHeroSynergy(eid).archetypes, mapMeta);
+      if (fit.isSpecialist) enemySpecialistCount += 1;
+    }
+
+    let statusLabel = 'Neutral Map Fit';
+    if (allyDisfavoredCount >= Math.max(1, Math.floor(validAllies.length / 2)) && validAllies.length > 0) {
+      statusLabel = 'Off-Map Comp Risk';
+    } else if (validAllies.length > 0 && allyFitCount >= Math.ceil(validAllies.length / 2)) {
+      statusLabel = allySpecialistCount > 0 ? 'Strong Map Meta Fit' : 'Good Map Fit';
+    }
+
+    mapFitSummary = {
+      mapMeta,
+      allyFitCount,
+      allySpecialistCount,
+      allyDisfavoredCount,
+      enemySpecialistCount,
+      statusLabel
+    };
+  }
+
   const matchupVerdict = buildMatchupVerdict({
     validAllies,
     validEnemies,
@@ -596,7 +747,9 @@ export function analyzeDraftBoard({
     enemyIdentity,
     activeTeamUps,
     enemyActiveTeamUps,
-    biggestThreats
+    biggestThreats,
+    mapMeta,
+    mapFitSummary
   });
 
   return {
@@ -607,6 +760,7 @@ export function analyzeDraftBoard({
     matchingOfficialLineup,
     topOfficialLineups,
     biggestThreats,
+    mapFitSummary,
     matchupVerdict
   };
 }
